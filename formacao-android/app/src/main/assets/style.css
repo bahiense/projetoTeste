@@ -162,6 +162,7 @@ a.botao.principal { color: #0b1a10; }
     display: block; width: 100%; text-align: left; margin: 8px 0; padding: 12px 14px;
     border-radius: 12px; border: 1px solid var(--linha); background: var(--cartao2);
 }
+.alternativa.marcada { border-color: var(--ouro); }
 .alternativa.certa { border-color: var(--verde); background: rgba(60, 207, 122, .15); }
 .alternativa.errada { border-color: var(--vermelho); background: rgba(255, 107, 107, .12); }
 

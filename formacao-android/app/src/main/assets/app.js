@@ -407,8 +407,58 @@
                 '<ul class="peq lista-dia">' + g.map(function (i) { return '<li class="' + (p.lidos[i] ? 'feito' : '') + '">' + esc(mods[i].titulo) + '</li>'; }).join('') + '</ul>' +
                 '</div></div>';
         });
+        // prova final da semana (vem do Claude junto com a aula)
+        if (d.prova && lista(d.prova.questoes).length) {
+            var pv = p.prova;
+            html += '<div class="cartao"><span class="rotulo ouro">Fim da semana</span><br><b>Prova final · ' + d.prova.questoes.length + ' questões</b>' +
+                '<p class="fraco peq">' + (pv ? 'Última nota: ' + pv.nota + '/' + pv.de + '.' : 'Para fazer depois de estudar todos os dias, e ver se entendeu tudo.') + '</p>' +
+                '<button class="botao ' + (feitos >= dias.length && !pv ? 'principal ' : '') + 'largo" id="prova">' + (pv ? 'Fazer de novo' : 'Fazer a prova final') + '</button></div>';
+        }
         raiz.innerHTML = html;
         ao(raiz, '[data-dia]', function (n) { ir(telaDia(aula, +n.dataset.dia)); });
+        var bp = raiz.querySelector('#prova');
+        if (bp) bp.onclick = function () { ir(telaProva(aula)); };
+    }
+
+    function telaProva(aula) {
+        var qs = lista(aula.d.prova.questoes), mods = lista(aula.d.modulos), resp = {}, corrigida = false;
+        return {
+            titulo: 'Prova final da semana',
+            desenhar: function (raiz) {
+                var acertos = qs.filter(function (q, i) { return resp[i] === q.correta; }).length;
+                var html = corrigida ? '<div class="cartao centro"><h2 style="margin:0">' + acertos + '/' + qs.length + '</h2><p class="fraco" style="margin:4px 0 0">' +
+                    (acertos >= 9 ? 'Excelente! Você entendeu a semana.' : acertos >= 7 ? 'Muito bem. Revise os pontos que errou.' : 'Volte aos módulos indicados e faça de novo.') + '</p></div>'
+                    : '<p class="fraco">Responda todas e depois toque em <b>Corrigir</b>.</p>';
+                qs.forEach(function (q, i) {
+                    html += '<div class="cartao" data-q="' + i + '"><p><b>' + (i + 1) + '. ' + esc(q.pergunta) + '</b></p>' +
+                        lista(q.alternativas).map(function (o, k) {
+                            var c = 'alternativa' + (corrigida && k === q.correta ? ' certa' : corrigida && resp[i] === k ? ' errada' : !corrigida && resp[i] === k ? ' marcada' : '');
+                            return '<button class="' + c + '" data-op="' + k + '">' + 'ABCDE'[k] + ') ' + esc(o) + '</button>';
+                        }).join('');
+                    if (corrigida) {
+                        var mo = mods[(q.modulo || 0) - 1], certa = resp[i] === q.correta;
+                        html += '<div class="texto"><span class="rotulo' + (certa ? '">Certo' : ' vermelho">Errado') + '</span>' + md(q.explicacao) +
+                            (!certa && mo ? '<p class="fraco peq">Revise: ' + esc(mo.titulo) + '</p>' : '') + '</div>';
+                    }
+                    html += '</div>';
+                });
+                html += corrigida ? '<button class="botao largo" id="refazer">Fazer de novo</button>' : '<button class="botao principal largo" id="corrigir">Corrigir</button>';
+                raiz.innerHTML = html;
+                if (!corrigida) ao(raiz, '[data-op]', function (n) {
+                    var i = +n.closest('[data-q]').dataset.q; resp[i] = +n.dataset.op;
+                    n.parentElement.querySelectorAll('[data-op]').forEach(function (b) { b.classList.toggle('marcada', b === n); });
+                });
+                var c = raiz.querySelector('#corrigir');
+                if (c) c.onclick = function () {
+                    corrigida = true;
+                    var q = progresso(aula.id), n = qs.filter(function (x, i) { return resp[i] === x.correta; }).length;
+                    q.prova = { nota: n, de: qs.length, data: Date.now() }; salvarProgresso(aula.id, q);
+                    desenhar(true);
+                };
+                var r = raiz.querySelector('#refazer');
+                if (r) r.onclick = function () { resp = {}; corrigida = false; desenhar(true); };
+            }
+        };
     }
 
     /* Um dia da semana: os módulos daquele dia, cada um abre a sua aula. */

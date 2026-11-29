@@ -137,6 +137,7 @@ a { color: var(--acento); }
 .lista-dia li.feito { color: var(--fraco); text-decoration: line-through; }
 
 .alternativa { display: block; width: 100%; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--linha); background: var(--papel); cursor: pointer; }
+.alternativa.marcada { border-color: var(--latao); background: var(--papel2); }
 .alternativa.certa { border-color: var(--acento); background: var(--certo-fundo); }
 .alternativa.errada { border-color: var(--erro); background: var(--errado-fundo); }
 .placar { font-size: 14px; color: var(--fraco); font-variant-numeric: tabular-nums; }
@@ -581,6 +582,92 @@ async function lerFontes(id, m, s, andar) {
     return t;
 }
 
+/* =========================================================
+   Prova final da semana: 10 questões sobre a lição inteira, para o
+   aluno ver se entendeu tudo. Feita junto com a aula; nas aulas
+   antigas, criada na hora em que o aluno pede.
+   ========================================================= */
+function pedidoProva(mods) {
+    return 'Escreva a PROVA FINAL DA SEMANA: exatamente 10 questões de múltipla escolha que verificam se o aluno ENTENDEU a lição inteira, não se decorou. ' +
+        'Cubra todos os dias e os pontos centrais de cada módulo; inclua questões de compreensão, de distinção entre conceitos parecidos, de interpretação e de aplicação a um caso; ' +
+        'das médias às difíceis. Alternativas erradas plausíveis (os erros que um aluno que não entendeu cometeria). Alterne a posição da correta.\n\n' +
+        'Os módulos da semana, para indicar de qual módulo vem cada questão:\n' +
+        mods.map(function (m, i) { return (i + 1) + '. ' + m.titulo + (m.dia ? ' (' + DIAS[m.dia - 1] + ')' : ''); }).join('\n') + '\n\n' +
+        'Responda só com JSON: {"questoes": [{"pergunta": "...", "alternativas": ["A", "B", "C", "D"], "correta": 0, ' +
+        '"explicacao": "por que a correta está certa e onde o raciocínio das outras falha", "modulo": 1}]}';
+}
+
+async function criarProva(aula) {
+    var s = await obterSample();
+    if (!s) throw { message: 'Este app precisa ser aberto dentro do Claude.' };
+    var r = await s.json(comMaterial(aula.d.material) + pedidoProva(lista(aula.d.modulos)), { modelTier: 'complex' });
+    var prova = { questoes: lista(r.questoes).slice(0, 10) };
+    await Banco.gravar('prova-' + aula.id, prova);
+    aula.d.prova = prova;
+    var m = Banco.meta(aula.id);
+    if (m) { m.atualizada = Date.now(); await Banco.salvarMeta(m); }
+    return prova;
+}
+
+function telaProva(aula) {
+    var qs = lista((aula.d.prova || {}).questoes), resp = {}, corrigida = false;
+    var mods = lista(aula.d.modulos);
+    return {
+        titulo: 'Prova final da semana',
+        desenhar: function (raiz) {
+            var html = '<span class="rotulo latao">' + qs.length + ' questões sobre a semana inteira</span><h2>Prova final</h2>';
+            if (!corrigida) html += '<p class="fraco">Responda todas e depois toque em <b>Corrigir</b>. A correção mostra o que você errou e qual módulo revisar.</p>';
+            html += '<div class="pilha">';
+            var acertos = 0;
+            qs.forEach(function (q, i) {
+                var certa = resp[i] === q.correta;
+                if (corrigida && certa) acertos++;
+                html += '<div class="cartao" data-q="' + i + '"><p style="margin:0 0 8px"><b>' + (i + 1) + '. ' + esc(q.pergunta) + '</b></p><div class="pilha" style="gap:6px">' +
+                    lista(q.alternativas).map(function (o, k) {
+                        var cls = 'alternativa';
+                        if (corrigida && k === q.correta) cls += ' certa';
+                        else if (corrigida && resp[i] === k) cls += ' errada';
+                        else if (!corrigida && resp[i] === k) cls += ' marcada';
+                        return '<button class="' + cls + '" data-op="' + k + '"' + (corrigida ? ' disabled' : '') + '>' + 'ABCDE'[k] + ') ' + esc(o) + '</button>';
+                    }).join('') + '</div>';
+                if (corrigida) {
+                    var mo = mods[(q.modulo || 0) - 1];
+                    html += '<div class="texto" style="margin-top:8px"><span class="rotulo' + (certa ? '">Certo' : ' erro">' + (resp[i] === undefined ? 'Sem resposta' : 'Errado')) + '</span>' + md(q.explicacao) +
+                        (!certa && mo ? '<p class="fraco peq" style="margin:0">Revise: ' + (mo.dia ? DIAS[mo.dia - 1] + ' · ' : '') + esc(mo.titulo) + '</p>' : '') + '</div>';
+                }
+                html += '</div>';
+            });
+            if (!corrigida) html += '<button class="botao principal largo" id="corrigir">Corrigir</button>';
+            else html += '<button class="botao largo" id="refazer">Fazer de novo</button>';
+            html += '</div>';
+            if (corrigida) {
+                var nota = acertos;
+                html = '<div class="cartao centro"><div style="font:600 40px/1.1 var(--display);color:var(--latao)">' + nota + '/' + qs.length + '</div><p style="margin:6px 0 0">' +
+                    (nota >= 9 ? 'Excelente! Você entendeu a semana.' : nota >= 7 ? 'Muito bem. Revise os pontos que errou.' : nota >= 5 ? 'Bom começo. Volte aos módulos indicados e faça de novo.' : 'Vale rever a semana com calma e fazer de novo.') +
+                    '</p></div>' + html;
+            }
+            raiz.innerHTML = html;
+            ao(raiz, '[data-op]', function (n) {
+                var i = +n.closest('[data-q]').dataset.q;
+                resp[i] = +n.dataset.op;
+                n.parentElement.querySelectorAll('[data-op]').forEach(function (b) { b.classList.toggle('marcada', b === n); });
+            });
+            var c = raiz.querySelector('#corrigir');
+            if (c) c.onclick = function () {
+                var faltam = qs.length - Object.keys(resp).length;
+                if (faltam > 0 && !c.dataset.armado) { c.dataset.armado = '1'; c.textContent = 'Faltam ' + faltam + '. Toque de novo para corrigir assim'; return; }
+                corrigida = true;
+                var acertos = qs.filter(function (q, i) { return resp[i] === q.correta; }).length;
+                var p = aula.p; p.prova = { nota: acertos, de: qs.length, melhor: Math.max((p.prova && p.prova.melhor) || 0, acertos), data: Date.now() };
+                salvarProgresso(aula.id);
+                desenhar(true);
+            };
+            var r = raiz.querySelector('#refazer');
+            if (r) r.onclick = function () { resp = {}; corrigida = false; desenhar(true); };
+        }
+    };
+}
+
 var ETAPAS_SIMPLES = ['Reunir o material', 'Escrever a aula para leigos'];
 
 var ETAPAS = ['Reunir o material', 'Planejar a semana', 'Escrever os módulos', 'Autores', 'Conceitos e cronologia', 'Debates', 'Exercícios', 'Revisão final'];
@@ -719,6 +806,7 @@ async function preparar(id, arquivo) {
                 'Responda só com JSON: {"flashcards": [{"frente": "...", "verso": "..."}], "dissertativas": [{"enunciado": "...", "nivel": "básico|intermediário|avançado", "pontos_esperados": ["..."]}], ' +
                 '"argumentos_prontos": ["..."], "aprofundamento": [{"titulo": "...", "autor": "...", "por_que": "o que o aluno ganha lendo"}], "sintese": "Markdown: o que levar para casa"}' }
         ];
+        partes.push({ etapa: 7, chave: 'prova', texto: 'Prova final da semana…', pedido: pedidoProva(mods) });
         for (var k = 0; k < partes.length; k++) {
             var p = partes[k];
             if (await Banco.ler(p.chave + '-' + id)) continue;
@@ -789,6 +877,7 @@ async function lerAula(id) {
     var t = await Banco.ler('t-' + id);
     d.material = t ? lista(t.partes).join('\n\n') : '';
     d.aplicacao = await Banco.ler('apl-' + id);
+    d.prova = await Banco.ler('prova-' + id);
     return d;
 }
 
@@ -858,6 +947,7 @@ async function restaurar(arquivo) {
             argumentos_prontos: lista(d.argumentos_prontos), aprofundamento: lista(d.aprofundamento), sintese: d.sintese || '' });
         await Banco.gravar('t-' + id, { partes: [d.material || ''], completo: true });
         if (d.aplicacao) await Banco.gravar('apl-' + id, d.aplicacao);
+        if (d.prova) await Banco.gravar('prova-' + id, d.prova);
         await Banco.salvarMeta({ id: id, titulo: a.titulo || d.titulo, nome: a.nome || '', criada: a.criada || Date.now(),
             atualizada: a.atualizada || a.criada || Date.now(), estado: 'pronta', estilo: d.tipo || 'completa', levada: a.atualizada || a.criada });
         n++;
@@ -1287,7 +1377,7 @@ function telaMenuLicao(id) {
 
 async function apagarConteudo(id, tudo) {
     var plano = await Banco.ler('a-' + id);
-    var chaves = ['t-', 'a-', 'aut-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-'].map(function (c) { return c + id; });
+    var chaves = ['t-', 'a-', 'aut-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'prova-'].map(function (c) { return c + id; });
     for (var i = 0; i < ((plano && plano.n_modulos) || 0); i++) chaves.push('mod-' + id + '-' + i);
     if (tudo) chaves.push('m-' + id, 'p-' + id);
     await Promise.all(chaves.map(function (k) { return Banco.apagar(k); }));
@@ -1412,8 +1502,21 @@ function abaAula(raiz, aula) {
             '<ul class="lista-dia peq">' + g.map(function (i) { return '<li' + (p.lidos[i] ? ' class="feito"' : '') + '>' + esc(mods[i].titulo) + '</li>'; }).join('') + '</ul>' +
             '</div></div>';
     });
+    var pv = p.prova, temProva = aula.d.prova && lista(aula.d.prova.questoes).length;
+    html += '<div class="cartao"><span class="rotulo latao">Fim da semana</span><b style="font-size:17px">Prova final · 10 questões</b>' +
+        '<p class="fraco peq" style="margin:4px 0 10px">' + (pv ? 'Última nota: ' + pv.nota + '/' + pv.de + (pv.melhor > pv.nota ? ' · melhor: ' + pv.melhor + '/' + pv.de : '') + '.' :
+            feitos < dias.length ? 'Para fazer depois de estudar todos os dias, e ver se entendeu tudo.' : 'Você estudou a semana inteira: hora de ver se entendeu tudo.') + '</p>' +
+        '<button class="botao ' + (feitos >= dias.length && !pv ? 'principal ' : '') + 'largo" id="prova">' + (temProva ? (pv ? 'Fazer de novo' : 'Fazer a prova final') : 'Criar e fazer a prova final') + '</button></div>';
     raiz.innerHTML = html + '</div>';
     ao(raiz, '[data-dia]', function (n) { ir(telaDia(aula, +n.dataset.dia)); });
+    var bp = raiz.querySelector('#prova');
+    bp.onclick = function () {
+        if (temProva) { ir(telaProva(aula)); return; }
+        bp.disabled = true; bp.innerHTML = '<span class="girando"></span>Preparando as 10 questões…';
+        criarProva(aula).then(function () { ir(telaProva(aula)); }, function (e) {
+            bp.disabled = false; bp.textContent = 'Tentar de novo'; aviso(traduzirErro(e), 7000);
+        });
+    };
 }
 
 /* Um dia da semana: os módulos daquele dia; cada um abre a sua aula. */
