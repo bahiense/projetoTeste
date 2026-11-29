@@ -291,6 +291,11 @@
             { id: 'aula', nome: 'Aula' }, { id: 'conceitos', nome: 'Palavras difíceis' }, { id: 'autores', nome: 'Quem é quem' },
             { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Professor' }
         ];
+        // a parte própria do objetivo escolhido no Claude (para ensinar, para o debate…)
+        if (dados.aplicacao && lista(dados.aplicacao.secoes).length) {
+            var abaApl = { id: 'apl', nome: dados.aplicacao.titulo || 'Aplicação' };
+            if (/ensinar|debate/i.test(abaApl.nome)) abas.splice(1, 0, abaApl); else abas.splice(abas.length - 1, 0, abaApl);
+        }
         ir({
             titulo: dados.titulo,
             abas: abas,
@@ -298,7 +303,7 @@
             desenhar: function (raiz) {
                 gravar('aba:' + id, this.aba);
                 ({
-                    teste: abaTeste, aula: abaAula, autores: abaAutores, conceitos: abaConceitos, tempo: abaTempo,
+                    apl: abaAplicacao, teste: abaTeste, aula: abaAula, autores: abaAutores, conceitos: abaConceitos, tempo: abaTempo,
                     debates: abaDebates, exercicios: abaExercicios, professor: abaProfessor, revisao: abaRevisao
                 }[this.aba] || abaAula)(raiz, aula);
             }
@@ -333,6 +338,12 @@
     function diaFeito(aula, k, p) { var g = aula.semana[k]; return g.length > 0 && g.every(function (i) { return p.lidos[i]; }); }
 
     /* ---------- aula para leigos ---------- */
+
+    function abaAplicacao(raiz, aula) {
+        var a = aula.d.aplicacao || {};
+        raiz.innerHTML = '<h2>' + esc(a.titulo || 'Aplicação') + '</h2><p class="fraco">Preparado para o objetivo que você escolheu ao criar a aula.</p>' +
+            lista(a.secoes).map(function (x) { return '<div class="cartao texto"><span class="rotulo">' + esc(x.titulo) + '</span>' + md(x.conteudo) + '</div>'; }).join('');
+    }
 
     function abaTeste(raiz, aula) {
         var n = lista(aula.d.quiz).length, q = progresso(aula.id).quiz;

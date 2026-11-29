@@ -322,8 +322,46 @@ var PROFESSOR =
 '- Língua: o PDF pode estar em inglês ou em outra língua, mas a aula é SEMPRE inteira em português do Brasil: títulos, explicações, verbetes, autores, debates, questões, flashcards e conversas. Traduza com fidelidade, sem resumir; quando uma expressão do original importar (um termo técnico, uma frase de efeito do autor), dê a tradução e o original entre parênteses. Obras: o título da edição brasileira, quando houver, e o original entre parênteses.\n' +
 '- Escreve em português do Brasil. Nos textos longos, usa Markdown simples: parágrafos curtos separados por linha em branco, **negrito** nos termos importantes, listas com "- " e citações com "> ".';
 
+var OBJETIVOS = [
+    { id: 'crescer', nome: 'Crescimento intelectual', aba: 'Para ir mais fundo',
+      enfase: 'aprofundar a compreensão: as grandes perguntas, o contexto histórico, as ligações com outros temas e os pressupostos por trás de cada posição',
+      pedido: 'PARA IR MAIS FUNDO: as questões mais profundas que o tema levanta; as ligações com outros temas e com os grandes autores; o que continua em aberto; e um plano de leitura em três níveis (introdutório, intermediário e avançado, só obras reais).' },
+    { id: 'debate', nome: 'Debater e defender ideias', aba: 'Para o debate',
+      enfase: 'preparar para o debate: as teses em disputa, os melhores argumentos de cada lado, as objeções e as respostas, os dados e autores que sustentam cada posição',
+      pedido: 'PARA O DEBATE: as teses centrais em disputa; para cada uma, o melhor argumento a favor e o melhor contra (na versão mais forte de cada lado); as objeções mais fortes e como responder; os dados, fatos e autores que sustentam cada posição; as falácias comuns nesse debate; perguntas que revelam a fraqueza de um argumento; e como formular a própria posição com clareza em 1 minuto e em 5 minutos.' },
+    { id: 'ensinar', nome: 'Dar aulas sobre o tema', aba: 'Para ensinar',
+      enfase: 'preparar o aluno para ENSINAR o tema a outros: clareza didática, a melhor ordem de explicação, exemplos, perguntas para a turma e as dúvidas que os alunos costumam ter. Ao fim de cada módulo, inclua a seção "## Como ensinar este módulo"',
+      pedido: 'PARA ENSINAR: um plano de aula (ou de série de aulas) a partir do material: objetivo, público, duração sugerida, roteiro passo a passo, explicações-chave com exemplos, perguntas para discussão (com o que se espera ouvir), uma dinâmica ou recurso visual, as perguntas difíceis que os alunos costumam fazer e como responder, e uma tarefa para casa.' },
+    { id: 'analisar', nome: 'Analisar a política e as notícias', aba: 'Para analisar',
+      enfase: 'treinar a análise: como usar os conceitos e autores da lição para entender fatos e notícias reais, separando descrição, interpretação e opinião',
+      pedido: 'PARA ANALISAR: um roteiro de perguntas para analisar qualquer notícia com os conceitos desta lição; dois ou três exemplos resolvidos com fatos reais (do material ou bem conhecidos); os erros de análise mais comuns; e como separar descrição, interpretação e opinião.' },
+    { id: 'prova', nome: 'Prova ou concurso', aba: 'Para a prova',
+      enfase: 'fixar o conteúdo para prova: definições precisas, distinções, esquemas e o que mais costuma ser cobrado',
+      pedido: 'PARA A PROVA: o que mais cai e por quê; um esquema-resumo de uma página; quadros comparativos (entre autores, correntes ou conceitos); mnemônicos; pegadinhas comuns; e um roteiro de revisão em três dias.' }
+];
+var NIVEIS = [
+    { id: 'iniciante', nome: 'Iniciante', enfase: 'O aluno está começando no tema: explique o básico com calma, sem pressupor leituras anteriores.' },
+    { id: 'intermediario', nome: 'Intermediário', enfase: 'O aluno já conhece o básico: vá direto ao que importa, sem deixar de definir os termos técnicos.' },
+    { id: 'avancado', nome: 'Avançado', enfase: 'O aluno já domina o básico: aprofunde, use as fontes primárias, os termos técnicos e o estado do debate acadêmico.' }
+];
+function objetivoDe(id) { return OBJETIVOS.filter(function (o) { return o.id === id; })[0] || null; }
+function nivelDe(id) { return NIVEIS.filter(function (o) { return o.id === id; })[0] || null; }
+
+/* O que o aluno disse antes de criar a aula: vai em todos os pedidos. */
+var PERFIL = '';
+function perfilDe(m) {
+    var o = objetivoDe(m && m.objetivo), n = nivelDe(m && m.nivel);
+    if (!o && !n && !(m && m.obs)) return '';
+    return '\n\n<sobre_este_estudo>\n' +
+        (o ? 'Objetivo do aluno: ' + o.nome.toLowerCase() + '. Escreva TODA a aula pensando nisso: ' + o.enfase + '.\n' : '') +
+        (n ? 'Nível do aluno no tema: ' + n.nome.toLowerCase() + '. ' + n.enfase + '\n' : '') +
+        (m.obs ? 'O que o aluno pediu: ' + m.obs + '\n' : '') +
+        (m.fontes && m.fontes.length > 1 ? 'O material tem ' + m.fontes.length + ' fontes diferentes, marcadas como "## Fonte N". Trate tudo como um estudo só: use todas as fontes, compare-as quando tratam do mesmo ponto e diga de qual fonte vem cada informação importante.\n' : '') +
+        '</sobre_este_estudo>';
+}
+
 function comMaterial(t, aula) {
-    return PROFESSOR + '\n\n<material_da_licao>\n' + t + '\n</material_da_licao>\n\n' +
+    return PROFESSOR + PERFIL + '\n\n<material_da_licao>\n' + t + '\n</material_da_licao>\n\n' +
         (aula ? '<plano_da_aula>\n' + aula + '\n</plano_da_aula>\n\n' : '');
 }
 
@@ -430,7 +468,7 @@ var PROFESSOR_SIMPLES =
 
 async function escreverSimples(id, s, material, andar) {
     andar('Escrevendo a aula para leigos…');
-    var r = await s.json(PROFESSOR_SIMPLES + '\n\n<material_da_licao>\n' + material + '\n</material_da_licao>\n\n' +
+    var r = await s.json(PROFESSOR_SIMPLES + PERFIL + '\n\n<material_da_licao>\n' + material + '\n</material_da_licao>\n\n' +
         'Escreva agora a AULA PARA LEIGOS sobre todo este material. A "aula" tem de 2000 a 3200 palavras, com subtítulos, e é organizada assim: ' +
         '(1) "## Antes de tudo: o contexto" — o pano de fundo que um leigo precisa para entender o resto; ' +
         '(2) as partes do material, na ordem dele, cobrindo TUDO o que ele diz com todas as nuances, e em cada parte um trecho "**Por trás disso:**" com o contexto que o especialista acrescenta; ' +
@@ -464,14 +502,77 @@ async function escreverSimples(id, s, material, andar) {
     m.titulo = r.titulo || m.titulo;
 }
 
+
+/* =========================================================
+   Várias fontes numa lição só: PDFs, textos colados e assuntos.
+   Cada fonte é lida (ou escrita, no caso de um assunto) e guardada
+   assim que fica pronta; o material final junta todas, cada uma
+   com o seu título, para o professor usar e comparar.
+   ========================================================= */
+async function lerPdfComo(arquivo, s, andar, estado, salvar, rotulo) {
+    if (!limites || !limites.images) throw { message: 'Esta tela não consegue mandar imagens ao Claude. Abra pelo app do Claude ou por claude.ai e permita imagens.' };
+    var pags = await pdfParaPaginas(arquivo, function (t) { andar(0, rotulo + ': ' + t); });
+    var lote = Math.max(1, Math.min(3, Math.floor((limites.images.maxCount || 2) / 2)));
+    if (estado.lote && estado.lote !== lote) { estado.partes = []; }
+    estado.lote = lote;
+    for (var ini = estado.partes.length * lote; ini < pags.length; ini += lote) {
+        var fim = Math.min(pags.length, ini + lote);
+        andar(0, rotulo + ': lendo as páginas ' + (ini + 1) + ' a ' + fim + ' de ' + pags.length + '…');
+        var grupo = pags.slice(ini, fim);
+        var textos = grupo.map(function (g, j) { return g.texto ? 'Página ' + (ini + j + 1) + ': ' + g.texto : ''; }).filter(Boolean).join('\n\n');
+        var r = await s(
+            'As imagens são as páginas ' + (ini + 1) + ' a ' + fim + ' (de ' + pags.length + ') de um material de estudo (slides, apostila, livro ou artigo). ' +
+            'Cada página vem em duas imagens, na ordem: a metade de cima e a metade de baixo (elas se sobrepõem um pouco; não repita o que aparece nas duas).\n\n' +
+            (textos ? 'O texto que o PDF tem dessas páginas (use para conferir a grafia):\n' + textos + '\n\n' : '') +
+            'Transcreva cada página com fidelidade total, na língua original da página (não traduza aqui), em Markdown, começando cada uma com "### Página N — título". Inclua TODO o texto, inclusive o pequeno: títulos, parágrafos, rótulos, legendas, números, tabelas (como lista), gráficos (descreva o que mostram e os valores), notas de rodapé, fontes e citações. Não resuma e não comente: só transcreva. Se algo estiver ilegível, escreva [ilegível].',
+            { images: [].concat.apply([], grupo.map(function (g) { return g.imgs; })), modelTier: 'complex' });
+        estado.partes.push(r.text);
+        await salvar();
+    }
+    estado.completo = true;
+    await salvar();
+}
+
+async function lerFontes(id, m, s, andar) {
+    var t = (await Banco.ler('t-' + id)) || {};
+    t.fontes = t.fontes || m.fontes.map(function () { return { partes: [], completo: false }; });
+    function salvar() { return Banco.gravar('t-' + id, t); }
+    for (var k = 0; k < m.fontes.length; k++) {
+        var f = m.fontes[k], e = t.fontes[k];
+        if (e.completo) continue;
+        var rotulo = 'Fonte ' + (k + 1) + ' de ' + m.fontes.length;
+        if (f.tipo === 'texto') {
+            var tx = await Banco.ler('tx-' + id + '-' + k);
+            if (!tx) throw { message: 'O texto da fonte ' + (k + 1) + ' não foi encontrado. Crie a lição de novo.' };
+            e.partes = [tx.texto]; e.completo = true; await salvar();
+        } else if (f.tipo === 'assunto') {
+            andar(0, rotulo + ': reunindo o material sobre o assunto…');
+            var base = await s(materialBase({ assunto: f.assunto, foco: f.foco }), { modelTier: 'complex' });
+            e.partes = [base.text]; e.completo = true; await salvar();
+        } else {
+            var arq = pdfs[id] && pdfs[id][k];
+            if (!arq) throw { message: 'Para continuar, escolha de novo o PDF "' + f.nome + '".', precisaPdf: true, fonte: k };
+            await lerPdfComo(arq, s, andar, e, salvar, rotulo);
+        }
+    }
+    t.partes = m.fontes.map(function (f, k) {
+        return '## Fonte ' + (k + 1) + ' — ' + (f.tipo === 'assunto' ? 'material-base sobre: ' + f.assunto : f.nome) + '\n\n' + t.fontes[k].partes.join('\n\n');
+    });
+    t.completo = true;
+    await salvar();
+    return t;
+}
+
 var ETAPAS_SIMPLES = ['Ler os slides', 'Escrever a aula para leigos'];
 
 var ETAPAS = ['Ler os slides', 'Planejar a semana', 'Escrever os módulos', 'Autores', 'Conceitos e cronologia', 'Debates', 'Exercícios', 'Revisão final'];
 
 async function preparar(id, arquivo) {
     if (gerando[id]) return;
-    if (arquivo) pdfs[id] = arquivo; else arquivo = pdfs[id] || null;
     var m = Banco.meta(id);
+    if (m.fontes) arquivo = null;
+    else if (arquivo) pdfs[id] = arquivo; else arquivo = pdfs[id] || null;
+    PERFIL = perfilDe(m);
     gerando[id] = { texto: 'Começando…', etapa: 0 };
     m.estado = 'gerando'; delete m.erro;
     await Banco.salvarMeta(m);
@@ -485,6 +586,7 @@ async function preparar(id, arquivo) {
 
         /* 1. ler os slides, em lotes de imagens */
         var transc = await Banco.ler('t-' + id);
+        if (m.fontes && !(transc && transc.completo)) transc = await lerFontes(id, m, s, function (e, t) { andar(0, t); });
         if (!transc || !transc.completo) {
             if (!arquivo) throw { message: 'A leitura dos slides não terminou. Escolha o PDF de novo para continuar.', precisaPdf: true };
             if (!limites || !limites.images) throw { message: 'Esta tela não consegue mandar imagens ao Claude. Abra pelo app do Claude ou por claude.ai e permita imagens.' };
@@ -602,6 +704,15 @@ async function preparar(id, arquivo) {
 
         }   // fim do ramo da aula completa
 
+        /* a parte própria do objetivo do aluno (para ensinar, para o debate…) */
+        var objAula = objetivoDe(m.objetivo);
+        if (objAula && !(await Banco.ler('apl-' + id))) {
+            andar(m.estilo === 'simples' ? 1 : 7, objAula.aba + '…');
+            var apl = await s.json(comMaterial(material) + 'Agora a parte própria do objetivo do aluno. ' + objAula.pedido + '\n\n' +
+                'Responda só com JSON: {"titulo": "' + objAula.aba + '", "secoes": [{"titulo": "...", "conteudo": "Markdown"}]}', { modelTier: 'complex' });
+            await Banco.gravar('apl-' + id, apl);
+        }
+
         m.estado = 'pronta';
         m.atualizada = Date.now();
         delete gerando[id];
@@ -614,6 +725,7 @@ async function preparar(id, arquivo) {
         // ainda lendo slides e sem o PDF guardado nesta visita: o próximo passo precisa dele
         try { var tt = await Banco.ler('t-' + id); if (!(tt && tt.completo) && !pdfs[id]) m.precisaPdf = true; } catch (x) {}
         m.precisaPdf = !!(e && e.precisaPdf) || (m.precisaPdf && !pdfs[id]);
+        m.faltaFonte = e && e.fonte !== undefined ? e.fonte : null;
         await Banco.salvarMeta(m).catch(function () {});
         aviso(m.erro, 9000);
     } finally {
@@ -650,7 +762,8 @@ async function lerAula(id) {
     var extras = await Promise.all(['conc', 'deb', 'quiz', 'rev'].map(function (c) { return Banco.ler(c + '-' + id); }));
     extras.forEach(function (x) { if (x) Object.assign(d, x); });
     var t = await Banco.ler('t-' + id);
-    d.material = t ? t.partes.join('\n\n') : '';
+    d.material = t ? lista(t.partes).join('\n\n') : '';
+    d.aplicacao = await Banco.ler('apl-' + id);
     return d;
 }
 
@@ -719,6 +832,7 @@ async function restaurar(arquivo) {
         await Banco.gravar('rev-' + id, { flashcards: lista(d.flashcards), dissertativas: lista(d.dissertativas),
             argumentos_prontos: lista(d.argumentos_prontos), aprofundamento: lista(d.aprofundamento), sintese: d.sintese || '' });
         await Banco.gravar('t-' + id, { partes: [d.material || ''], completo: true });
+        if (d.aplicacao) await Banco.gravar('apl-' + id, d.aplicacao);
         await Banco.salvarMeta({ id: id, titulo: a.titulo || d.titulo, nome: a.nome || '', criada: a.criada || Date.now(),
             atualizada: a.atualizada || a.criada || Date.now(), estado: 'pronta', estilo: d.tipo || 'completa', levada: a.atualizada || a.criada });
         n++;
@@ -797,6 +911,7 @@ var $arquivo = document.createElement('input');
 $arquivo.type = 'file'; $arquivo.accept = 'application/pdf'; $arquivo.hidden = true; $arquivo.id = 'arquivo';
 document.body.appendChild($arquivo);
 var paraContinuar = null;
+var paraFonte = null;
 var tipoEscolhido = 'completa';
 var $copia = document.createElement('input');
 $copia.type = 'file'; $copia.accept = 'application/json,.json'; $copia.hidden = true; $copia.id = 'copia';
@@ -808,6 +923,11 @@ $arquivo.onchange = async function () {
     $arquivo.value = '';
     if (!f) return;
     if (f.type && f.type !== 'application/pdf') { aviso('Escolha um arquivo PDF.'); return; }
+    if (paraContinuar && paraFonte !== null) {
+        var idf = paraContinuar, kf = paraFonte; paraContinuar = null; paraFonte = null;
+        pdfs[idf] = (pdfs[idf] && typeof pdfs[idf] === 'object' && !(pdfs[idf] instanceof Blob)) ? pdfs[idf] : {};
+        pdfs[idf][kf] = f; preparar(idf, null); return;
+    }
     if (paraContinuar) { var idc = paraContinuar; paraContinuar = null; preparar(idc, f); return; }
     var id = Date.now().toString(36);
     var nome = f.name.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ');
@@ -843,7 +963,12 @@ function telaInicio() {
             ao(raiz, '[data-continuar]', function (n, ev) {
                 ev.stopPropagation();
                 var m = Banco.meta(n.dataset.continuar);
-                if (m.precisaPdf && !pdfs[m.id]) { paraContinuar = m.id; $arquivo.click(); } else preparar(m.id, pdfs[m.id] || null);
+                if (m.fontes) {
+                    var falta = m.faltaFonte;
+                    if (falta === null || falta === undefined) for (var q = 0; q < m.fontes.length; q++) if (m.fontes[q].tipo === 'pdf' && !(pdfs[m.id] && pdfs[m.id][q])) { falta = q; break; }
+                    if (m.precisaPdf && falta !== null && falta !== undefined && !(pdfs[m.id] && pdfs[m.id][falta])) { paraContinuar = m.id; paraFonte = falta; aviso('Escolha o PDF "' + m.fontes[falta].nome + '".', 5000); $arquivo.click(); }
+                    else preparar(m.id, null);
+                } else if (m.precisaPdf && !pdfs[m.id]) { paraContinuar = m.id; $arquivo.click(); } else preparar(m.id, pdfs[m.id] || null);
             });
             ao(raiz, '[data-menu]', function (n, ev) { ev.stopPropagation(); ir(telaMenuLicao(n.dataset.menu)); });
             ao(raiz, '[data-levar]', function (n, ev) {
@@ -884,7 +1009,8 @@ function cartaoLicao(m) {
     }
     return '<div class="cartao' + (m.estado === 'pronta' ? ' toque" data-abrir="' + id : '') + '">' +
         '<div class="titulo-licao"><div><h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
-        '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.estilo === 'simples' ? ' ok">aula para leigos' : '">aula completa · semana') + '</span></div>' +
+        '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.estilo === 'simples' ? ' ok">aula para leigos' : '">aula completa · semana') + '</span>' +
+        (objetivoDe(m.objetivo) ? '<span class="marca">' + esc(objetivoDe(m.objetivo).nome) + '</span>' : '') + '</div>' +
         '<div class="fraco peq">' + esc(data) + ' · ' + esc(m.nome) + '</div></div>' +
         '<button class="icone" data-menu="' + id + '" aria-label="Opções da lição">⋮</button></div>' + corpo + '</div>';
 }
@@ -905,6 +1031,103 @@ async function progressoNosCartoes(raiz) {
 
 /* Antes do PDF: que aula você quer. Com `deId`, cria a outra versão de uma
    lição que já existe, reaproveitando os slides já lidos (sem pedir o PDF). */
+
+/* Nova lição: para quê, nível e as fontes (quantas quiser). */
+var $varios = document.createElement('input');
+$varios.type = 'file'; $varios.accept = 'application/pdf'; $varios.multiple = true; $varios.hidden = true; $varios.id = 'varios';
+document.body.appendChild($varios);
+var aoEscolherPdfs = null;
+$varios.onchange = function () {
+    var fs = [].slice.call($varios.files || []);
+    $varios.value = '';
+    fs = fs.filter(function (f) { return !f.type || f.type === 'application/pdf'; });
+    if (aoEscolherPdfs && fs.length) aoEscolherPdfs(fs);
+};
+
+function telaPreparo() {
+    var fontes = [], obj = 'crescer', niv = 'intermediario';
+    var comAssunto = false;
+    return {
+        titulo: tipoEscolhido === 'simples' ? 'Nova aula para leigos' : 'Nova aula completa',
+        desenhar: function (raiz) {
+            function chips(nome, lista_, atual) {
+                return '<div class="pilha" style="gap:6px">' + lista_.map(function (o) {
+                    return '<label class="alternativa" style="display:flex;gap:8px;align-items:center"><input type="radio" name="' + nome + '" value="' + o.id + '"' + (o.id === atual ? ' checked' : '') + '> ' + esc(o.nome) + '</label>';
+                }).join('') + '</div>';
+            }
+            raiz.innerHTML = '<h2>Antes de preparar</h2><div class="pilha">' +
+                '<div class="cartao"><span class="rotulo">1. Para que é este estudo?</span>' + chips('objetivo', OBJETIVOS, obj) +
+                '<p class="fraco peq" style="margin:8px 0 0">A aula inteira é escrita pensando nisso, e ganha uma aba própria para esse objetivo.</p></div>' +
+                '<div class="cartao"><span class="rotulo">2. Seu nível no assunto</span>' + chips('nivel', NIVEIS, niv) + '</div>' +
+                '<div class="cartao"><label class="rotulo" for="obs">3. Algo mais que o professor deve saber (opcional)</label>' +
+                '<textarea id="obs" style="min-height:70px" placeholder="Ex.: vou dar esta aula para jovens da igreja · quero focar em Calvino · tenho um debate na sexta…"></textarea></div>' +
+                '<div class="cartao"><span class="rotulo">4. As fontes</span><div class="pilha" id="lista" style="gap:8px;margin:6px 0 10px"></div>' +
+                '<div class="botoes">' + (comAssunto ? '<button class="botao" id="addAssunto">＋ Assunto</button>' : '') +
+                '<button class="botao" id="addPdf">＋ PDF</button><button class="botao" id="addTexto">＋ Texto</button></div>' +
+                '<div id="editor" hidden style="margin-top:10px"></div></div>' +
+                '<button class="botao principal largo" id="preparar">Preparar a aula</button></div>';
+            var $l = raiz.querySelector('#lista'), $ed = raiz.querySelector('#editor');
+            function pintar() {
+                $l.innerHTML = fontes.length ? fontes.map(function (f, k) {
+                    var nome = f.tipo === 'pdf' ? 'PDF: ' + f.nome : f.tipo === 'texto' ? 'Texto: ' + f.nome : 'Assunto: ' + f.assunto;
+                    return '<div style="display:flex;gap:8px;align-items:center"><span class="marca" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (k + 1) + '. ' + esc(nome) + '</span>' +
+                        '<button class="icone" data-tirar="' + k + '" aria-label="Tirar esta fonte">×</button></div>';
+                }).join('') : '<p class="fraco peq" style="margin:0">Nenhuma fonte ainda. Junte quantas quiser: ' + (comAssunto ? 'um assunto escrito por você, ' : '') + 'PDFs e textos.</p>';
+                ao($l, '[data-tirar]', function (n) { fontes.splice(+n.dataset.tirar, 1); pintar(); });
+            }
+            pintar();
+            raiz.querySelectorAll('input[name=objetivo]').forEach(function (i) { i.onchange = function () { obj = i.value; }; });
+            raiz.querySelectorAll('input[name=nivel]').forEach(function (i) { i.onchange = function () { niv = i.value; }; });
+            raiz.querySelector('#addPdf').onclick = function () {
+                aoEscolherPdfs = function (fs) { fs.forEach(function (f) { fontes.push({ tipo: 'pdf', nome: f.name, arquivo: f }); }); pintar(); };
+                $varios.click();
+            };
+            raiz.querySelector('#addTexto').onclick = function () {
+                $ed.hidden = false;
+                $ed.innerHTML = '<label class="rotulo" for="novoTexto">Cole o texto</label><textarea id="novoTexto" placeholder="Artigo, capítulo, sermão, anotações…"></textarea><p></p>' +
+                    '<button class="botao largo" id="okTexto">Juntar este texto</button>';
+                $ed.querySelector('#okTexto').onclick = function () {
+                    var t = $ed.querySelector('#novoTexto').value.trim();
+                    if (t.length < 200) { aviso('Cole um texto um pouco maior.'); return; }
+                    fontes.push({ tipo: 'texto', nome: t.split('\n')[0].replace(/[#*>]/g, '').trim().slice(0, 60) || 'texto colado', texto: t });
+                    $ed.hidden = true; pintar();
+                };
+            };
+            var aa = raiz.querySelector('#addAssunto');
+            if (aa) aa.onclick = function () {
+                $ed.hidden = false;
+                $ed.innerHTML = '<label class="rotulo" for="novoAssunto">O assunto</label><textarea id="novoAssunto" style="min-height:80px" placeholder="Ex.: A ética de Aristóteles · A predestinação em Calvino e Armínio"></textarea><p></p>' +
+                    '<label class="rotulo latao" for="novoFoco">O que você quer entender (opcional)</label><textarea id="novoFoco" style="min-height:60px"></textarea><p></p>' +
+                    '<button class="botao largo" id="okAssunto">Juntar este assunto</button>';
+                $ed.querySelector('#okAssunto').onclick = function () {
+                    var a = $ed.querySelector('#novoAssunto').value.trim();
+                    if (a.length < 3) { aviso('Escreva o assunto primeiro.'); return; }
+                    fontes.push({ tipo: 'assunto', assunto: a, foco: $ed.querySelector('#novoFoco').value.trim() });
+                    $ed.hidden = true; pintar();
+                };
+            };
+            raiz.querySelector('#preparar').onclick = async function () {
+                if (!fontes.length) { aviso('Junte pelo menos uma fonte.'); return; }
+                var id = Date.now().toString(36);
+                var primeira = fontes[0];
+                var titulo = primeira.tipo === 'assunto' ? primeira.assunto.split('\n')[0].slice(0, 90) : primeira.nome.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ');
+                var m = { id: id, criada: Date.now(), estado: 'nova', estilo: tipoEscolhido, titulo: titulo,
+                    nome: fontes.length === 1 ? (primeira.tipo === 'assunto' ? 'assunto' : primeira.nome) : fontes.length + ' fontes',
+                    objetivo: obj, nivel: niv, obs: raiz.querySelector('#obs').value.trim().slice(0, 600),
+                    fontes: fontes.map(function (f) { return f.tipo === 'assunto' ? { tipo: 'assunto', assunto: f.assunto, foco: f.foco } : { tipo: f.tipo, nome: f.nome }; }) };
+                pdfs[id] = {};
+                for (var k = 0; k < fontes.length; k++) {
+                    if (fontes[k].tipo === 'pdf') pdfs[id][k] = fontes[k].arquivo;
+                    if (fontes[k].tipo === 'texto') await Banco.gravar('tx-' + id + '-' + k, { aula: id, texto: fontes[k].texto });
+                }
+                await Banco.salvarMeta(m);
+                pilha = [telaInicio()]; desenhar(true);
+                preparar(id, null);
+            };
+        }
+    };
+}
+
 function telaEscolherTipo(deId) {
     var origem = deId ? Banco.meta(deId) : null;
     return {
@@ -929,14 +1152,16 @@ function telaEscolherTipo(deId) {
                 '</div>';
             ao(raiz, '[data-tipo]', async function (n) {
                 tipoEscolhido = n.dataset.tipo;
-                if (!origem) { voltar(); paraContinuar = null; $arquivo.click(); return; }
+                if (!origem) { trocar(telaPreparo()); return; }
                 var t = await Banco.ler('t-' + origem.id);
                 var id = Date.now().toString(36);
-                var m = { id: id, nome: origem.nome, titulo: origem.titulo, criada: Date.now(), estado: 'nova', estilo: tipoEscolhido };
+                var m = { id: id, nome: origem.nome, titulo: origem.titulo, criada: Date.now(), estado: 'nova', estilo: tipoEscolhido,
+                    fontes: origem.fontes, objetivo: origem.objetivo, nivel: origem.nivel, obs: origem.obs };
                 await Banco.salvarMeta(m);
                 if (t && t.completo) await Banco.gravar('t-' + id, t);
                 else m.precisaPdf = !pdfs[origem.id];
                 if (pdfs[origem.id]) pdfs[id] = pdfs[origem.id];
+                if (!(t && t.completo) && origem.fontes) m.precisaPdf = true;
                 pilha = [telaInicio()]; desenhar(true);
                 if (m.precisaPdf) { paraContinuar = id; $arquivo.click(); } else preparar(id, pdfs[id] || null);
             });
@@ -991,7 +1216,7 @@ function telaMenuLicao(id) {
 
 async function apagarConteudo(id, tudo) {
     var plano = await Banco.ler('a-' + id);
-    var chaves = ['t-', 'a-', 'aut-', 'conc-', 'deb-', 'quiz-', 'rev-'].map(function (c) { return c + id; });
+    var chaves = ['t-', 'a-', 'aut-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-'].map(function (c) { return c + id; });
     for (var i = 0; i < ((plano && plano.n_modulos) || 0); i++) chaves.push('mod-' + id + '-' + i);
     if (tudo) chaves.push('m-' + id, 'p-' + id);
     await Promise.all(chaves.map(function (k) { return Banco.apagar(k); }));
@@ -1018,14 +1243,20 @@ async function abrirAula(id) {
         { id: 'professor', nome: 'Professor' }, { id: 'revisao', nome: 'Revisão' }
     ];
     if (lista(d.linha_do_tempo).length) abas.splice(3, 0, { id: 'tempo', nome: 'Cronologia' });
+    var metaAula = Banco.meta(id) || {};
+    PERFIL = perfilDe(metaAula);
     if (d.tipo === 'simples') abas = [
         { id: 'aula', nome: 'Aula' }, { id: 'conceitos', nome: 'Palavras difíceis' }, { id: 'autores', nome: 'Quem é quem' },
         { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Professor' }
     ];
+    if (d.aplicacao && lista(d.aplicacao.secoes).length) {
+        var abaApl = { id: 'apl', nome: (objetivoDe(metaAula.objetivo) || {}).aba || d.aplicacao.titulo || 'Aplicação' };
+        if (metaAula.objetivo === 'ensinar' || metaAula.objetivo === 'debate') abas.splice(1, 0, abaApl); else abas.splice(abas.length - 1, 0, abaApl);
+    }
     ir({
         titulo: d.titulo, abas: abas, aba: 'aula',
         desenhar: function (raiz) {
-            ({ teste: abaTeste, aula: abaAula, autores: abaAutores, conceitos: abaConceitos, tempo: abaTempo, debates: abaDebates,
+            ({ apl: abaAplicacao, teste: abaTeste, aula: abaAula, autores: abaAutores, conceitos: abaConceitos, tempo: abaTempo, debates: abaDebates,
                exercicios: abaExercicios, professor: abaProfessor, revisao: abaRevisao }[this.aba] || abaAula)(raiz, aula);
         }
     });
@@ -1037,6 +1268,19 @@ function diaDoModulo(aula, i) {
 }
 function diaFeito(aula, k) { var g = aula.semana[k]; return g.length > 0 && g.every(function (i) { return aula.p.lidos[i]; }); }
 function diasComModulos(aula) { return [0, 1, 2, 3, 4].filter(function (k) { return aula.semana[k].length; }); }
+
+function abaAplicacao(raiz, aula) {
+    var a = aula.d.aplicacao || {}, o = objetivoDe((Banco.meta(aula.id) || {}).objetivo);
+    raiz.innerHTML = '<h2>' + esc((o && o.aba) || a.titulo || 'Aplicação') + '</h2>' +
+        (o ? '<p class="fraco">Preparado para o seu objetivo: ' + esc(o.nome.toLowerCase()) + '.</p>' : '') + '<div class="pilha">' +
+        lista(a.secoes).map(function (x) { return '<div class="cartao texto"><span class="rotulo">' + esc(x.titulo) + '</span>' + md(x.conteudo) + '</div>'; }).join('') +
+        '<button class="botao largo" id="perguntar">Conversar com o professor sobre isto</button></div>';
+    raiz.querySelector('#perguntar').onclick = function () {
+        ir(telaConversa(aula, { chave: 'apl', modo: 'tutor', titulo: a.titulo || 'Aplicação', recomecar: true,
+            contexto: 'O aluno está trabalhando na parte "' + (a.titulo || 'aplicação') + '" da aula, preparada para o objetivo dele.',
+            dica: 'Peça para ajustar, aprofundar ou explicar qualquer ponto.' }));
+    };
+}
 
 function abaTeste(raiz, aula) {
     var n = lista(aula.d.quiz).length, q = aula.p.quiz;
