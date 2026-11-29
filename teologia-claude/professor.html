@@ -286,6 +286,8 @@ function bytes(s) { return new TextEncoder().encode(String(s || '')).length; }
    O banco do artifact entrega documentos CONGELADOS: tudo o que
    sai daqui é uma cópia que pode ser alterada.
    ========================================================= */
+var LIMITE_DOC = 180000;        // bytes: acima disso, o documento vai em pedaços
+var CARACTERES_PEDACO = 50000;  // um caractere ocupa até 3 bytes: cada pedaço fica abaixo de 150 KB
 var Banco = {
     col: null, local: true, metas: [],
     iniciar: async function () {
@@ -315,19 +317,47 @@ var Banco = {
         if (NATIVO) { var t = NATIVO.ler(chave); return t ? JSON.parse(t) : null; }
         if (this.col) {
             var d = await comPrazo(this.col.doc(chave).get(), 15000);
-            return d.exists ? copia(d.data()) : null;
+            if (!d.exists) return null;
+            var v = copia(d.data());
+            if (!v || !v.__pedacos) return v;
+            // documento grande, guardado em pedaços (ver gravar): junta de novo
+            var col = this.col;
+            var ps = await Promise.all(Array.from({ length: v.__pedacos }, function (_, k) {
+                return comPrazo(col.doc(chave + '--p' + k).get(), 15000);
+            }));
+            return JSON.parse(ps.map(function (x) { return x.exists ? x.data().parte : ''; }).join(''));
         }
         return lerLocal('teo:' + chave);
     },
+    /* O banco do artifact recusa documentos grandes ("exceeds the size limit").
+       Qualquer documento acima de LIMITE_DOC vai em pedaços '<chave>--p<k>' e
+       o principal guarda só quantos são: vale para tudo o que a aula guardar,
+       hoje e no futuro, sem cada parte precisar se preocupar com tamanho. */
     gravar: async function (chave, valor) {
         var v = copia(valor);
         if (NATIVO) { if (!NATIVO.gravar(chave, JSON.stringify(v))) throw new Error('Não consegui gravar no aparelho.'); return; }
-        if (this.col) return comPrazo(this.col.doc(chave).set(v), 20000);
+        if (this.col) {
+            var texto = JSON.stringify(v);
+            if (bytes(texto) <= LIMITE_DOC) return comPrazo(this.col.doc(chave).set(v), 20000);
+            var n = Math.ceil(texto.length / CARACTERES_PEDACO), aula = v && v.aula;
+            for (var k = 0; k < n; k++) {
+                await comPrazo(this.col.doc(chave + '--p' + k).set({ aula: aula, parte: texto.slice(k * CARACTERES_PEDACO, (k + 1) * CARACTERES_PEDACO) }), 20000);
+            }
+            return comPrazo(this.col.doc(chave).set({ __pedacos: n, aula: aula }), 20000);
+        }
         gravarLocal('teo:' + chave, v);
     },
     apagar: async function (chave) {
         if (NATIVO) { NATIVO.apagar(chave); return; }
-        if (this.col) { try { await this.col.doc(chave).delete(); } catch (e) {} return; }
+        if (this.col) {
+            try {
+                var d = await this.col.doc(chave).get();
+                var n = d.exists && d.data() && d.data().__pedacos;
+                for (var k = 0; k < (n || 0); k++) await this.col.doc(chave + '--p' + k).delete();
+                await this.col.doc(chave).delete();
+            } catch (e) {}
+            return;
+        }
         try { localStorage.removeItem('teo:' + chave); } catch (e) {}
     },
     apagarConversas: async function (id) {
@@ -1067,7 +1097,7 @@ async function restaurarTexto(texto) {
         for (k = 0; k < outras.length; k++) if (p[outras[k]]) await Banco.gravar(outras[k] + '-' + id, p[outras[k]]);
         if (p.aut) await gravarLista('aut', id, lista(p.aut.lista), p.aut.feitos || lista(p.aut.lista).length);
         if (p.pas) await gravarLista('pas', id, lista(p.pas.lista), p.pas.feitos || lista(p.pas.lista).length);
-        var pedacos = dividir(p.material || '', 200000);
+        var pedacos = dividir(p.material || '', 100000);
         for (k = 0; k < pedacos.length; k++) await Banco.gravar('tp-' + id + '-' + k, { aula: id, texto: pedacos[k] });
         await Banco.gravar('t-' + id, Object.assign({}, p.t || {}, { n: pedacos.length, completo: true }));
         var meta = Object.assign({}, a.meta || {}, { id: id, titulo: a.titulo || plano.titulo, criada: a.criada || Date.now(),
@@ -1349,7 +1379,7 @@ function telaNovo() {
                 await Banco.salvarMeta(m);
                 if (f.tipo === 'texto') {
                     // texto puro não precisa de leitura: já entra como material lido
-                    var pedacos = dividir(f.texto, 200000);
+                    var pedacos = dividir(f.texto, 100000);
                     for (var k = 0; k < pedacos.length; k++) await Banco.gravar('tp-' + id + '-' + k, { aula: id, texto: pedacos[k] });
                     await Banco.gravar('t-' + id, { n: pedacos.length, completo: true, paginas: 0 });
                 }

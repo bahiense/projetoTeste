@@ -187,7 +187,8 @@ await p.close();
 // ---------------------------------------------------------------- 2. queda na leitura, recarregar, escolher o arquivo de novo
 console.log('2. queda durante a leitura e recarga da página');
 // a falha vale só para a primeira carga (o init script roda de novo ao recarregar)
-p = await novaPagina(ctx, 'if (!sessionStorage.jaFalhou) { sessionStorage.jaFalhou = 1; window.__falhar = [{quando: "páginas 4 a", code: "rate_limited"}]; }');
+// e um módulo enorme (cerca de 300 KB), maior que o limite do banco: tem de ir em pedaços
+p = await novaPagina(ctx, 'window.__moduloGrande = true; if (!sessionStorage.jaFalhou) { sessionStorage.jaFalhou = 1; window.__falhar = [{quando: "páginas 4 a", code: "rate_limited"}]; }');
 await p.goto('https://teste.local/');
 await esperarTexto(p, 'Novo material');
 await p.click('#nova');
@@ -212,6 +213,11 @@ await p.click('[data-abrir]');
 await p.waitForSelector('#aba-revisao');
 const abas2 = await p.$$eval('#abas button', bs => bs.map(b => b.textContent));
 confere(abas2[1] === 'Pregação', 'objetivo pregação põe a aba Pregação em segundo: ' + abas2.join(', '));
+const grandes = await p.evaluate(() => { const db = JSON.parse(localStorage.getItem('__mockdb')); return Object.keys(db).filter(k => /--p\d+$/.test(k)).length; });
+await p.click('[data-dia="0"]');
+await esperarTexto(p, 'FIM DO MÓDULO GRANDE');
+confere(grandes >= 2, 'módulo de ~300 KB guardado em ' + grandes + ' pedaços e mostrado inteiro');
+await p.click('#voltar');
 await p.close();
 
 // ---------------------------------------------------------------- 3. texto colado grande, sem conector de pesquisa
