@@ -571,6 +571,42 @@ function cincoDias(mods) {
     return mods;
 }
 
+/* Listas que crescem a cada grupo (teólogos, passagens) ficam em pedaços:
+   o banco do artifact recusa documentos grandes ("exceeds the size limit").
+   '<c>-<id>' guarda {feitos, partes}; cada '<c>p-<id>-<k>' guarda {lista}.
+   O formato antigo ({lista, feitos} num documento só) continua sendo lido. */
+var TAM_PEDACO = 120000;
+async function lerLista(c, id) {
+    var est = await Banco.ler(c + '-' + id);
+    if (!est) return null;
+    if (Array.isArray(est.lista)) return { feitos: est.feitos || 0, partes: 0, lista: est.lista, antigo: true };
+    var ps = await Promise.all(Array.from({ length: est.partes || 0 }, function (_, k) { return Banco.ler(c + 'p-' + id + '-' + k); }));
+    return { feitos: est.feitos || 0, partes: est.partes || 0, lista: [].concat.apply([], ps.map(function (x) { return x ? lista(x.lista) : []; })) };
+}
+async function gravarLista(c, id, itens, feitos) {
+    var pedacos = [[]], tam = 0;
+    itens.forEach(function (it) {
+        var b = bytes(JSON.stringify(it));
+        if (tam + b > TAM_PEDACO && pedacos[pedacos.length - 1].length) { pedacos.push([]); tam = 0; }
+        pedacos[pedacos.length - 1].push(it); tam += b;
+    });
+    if (!itens.length) pedacos = [];
+    for (var k = 0; k < pedacos.length; k++) await Banco.gravar(c + 'p-' + id + '-' + k, { aula: id, lista: pedacos[k] });
+    await Banco.gravar(c + '-' + id, { feitos: feitos, partes: pedacos.length });
+    return { feitos: feitos, partes: pedacos.length, lista: itens.slice() };
+}
+async function acrescentarLista(c, id, est, novos, feitos) {
+    await Banco.gravar(c + 'p-' + id + '-' + est.partes, { aula: id, lista: novos });
+    est.partes++; est.feitos = feitos; est.lista = est.lista.concat(novos);
+    await Banco.gravar(c + '-' + id, { feitos: est.feitos, partes: est.partes });
+}
+async function abrirLista(c, id) {
+    var est = await lerLista(c, id);
+    if (!est) return { feitos: 0, partes: 0, lista: [] };
+    if (est.antigo) est = await gravarLista(c, id, est.lista, est.feitos);   // converte o documento único em pedaços
+    return est;
+}
+
 async function lerMaterial(id) {
     var t = await Banco.ler('t-' + id);
     if (!t) return null;
@@ -751,7 +787,7 @@ async function preparar(id, fonte) {
         }
 
         /* 5. teólogos e autores, de três em três */
-        var aut = (await Banco.ler('aut-' + id)) || { lista: [], feitos: 0 };
+        var aut = await abrirLista('aut', id);
         var nomes = lista(plano.autores);
         while (aut.feitos < nomes.length) {
             var grupo = nomes.slice(aut.feitos, aut.feitos + 3);
@@ -766,13 +802,11 @@ async function preparar(id, fonte) {
                 '"dialogos": "Markdown: com quem concorda, a quem responde, quem o critica e por quê", "da_pesquisa": "Markdown com links, ou vazio", ' +
                 '"frase": "frase célebre ou ideia-síntese (paráfrase sem aspas se não for citação literal conhecida)"}]}. Só obras reais.',
                 { modelTier: 'complex' });
-            aut.lista = aut.lista.concat(lista(ra.autores));
-            aut.feitos += grupo.length;
-            await Banco.gravar('aut-' + id, aut);
+            await acrescentarLista('aut', id, aut, lista(ra.autores), aut.feitos + grupo.length);
         }
 
         /* 6. passagens bíblicas, de quatro em quatro */
-        var pas = (await Banco.ler('pas-' + id)) || { lista: [], feitos: 0 };
+        var pas = await abrirLista('pas', id);
         var refs = lista(plano.passagens);
         while (pas.feitos < refs.length) {
             var gp = refs.slice(pas.feitos, pas.feitos + 4);
@@ -785,9 +819,7 @@ async function preparar(id, fonte) {
                 '"termos_originais": [{"original": "δικαιοσύνη", "transliteracao": "dikaiosýnē", "lingua": "grego", "significado": "...", "observacao": "por que importa aqui"}], ' +
                 '"interpretacoes": [{"tradicao": "...", "leitura": "como essa tradição lê o texto"}], "ligacao_com_o_tema": "Markdown", "da_pesquisa": "Markdown com links, ou vazio"}]}',
                 { modelTier: 'complex' });
-            pas.lista = pas.lista.concat(lista(rp.passagens));
-            pas.feitos += gp.length;
-            await Banco.gravar('pas-' + id, pas);
+            await acrescentarLista('pas', id, pas, lista(rp.passagens), pas.feitos + gp.length);
         }
 
         /* 7 a 10. o resto da aula */
@@ -852,6 +884,7 @@ function traduzirErro(e) {
     if (c === 'refused') return 'O Claude recusou uma das partes. Toque em "Continuar" para tentar de novo.';
     if (c === 'images_unavailable' || c === 'image_rejected') return 'Esta tela não conseguiu mandar as imagens das páginas. Abra pelo app do Claude ou por claude.ai.';
     if (c === 'sampling_disabled' || c === 'capability_disabled') return 'O uso do Claude por páginas está desligado na sua conta.';
+    if (/size limit|too large|grande demais/i.test((e && e.message) || '')) return 'Uma parte da aula ficou grande demais para guardar de uma vez. Toque em "Continuar": o que já ficou pronto está guardado.';
     return (e && e.message) || 'Algo deu errado. Toque em "Continuar" para tentar de novo.';
 }
 
@@ -936,7 +969,7 @@ async function lerAula(id) {
         return Banco.ler('mod-' + id + '-' + i).then(function (x) { return x || { titulo: plano.modulos[i].titulo, explicacao: '(este módulo não foi escrito)' }; });
     }));
     d.plano_modulos = plano.modulos;
-    var r = await Promise.all(['aut', 'pas', 'conc', 'deb', 'quiz', 'rev', 'apl', 'pesq'].map(function (c) { return Banco.ler(c + '-' + id); }));
+    var r = await Promise.all([lerLista('aut', id), lerLista('pas', id)].concat(['conc', 'deb', 'quiz', 'rev', 'apl', 'pesq'].map(function (c) { return Banco.ler(c + '-' + id); })));
     d.autores = r[0] ? r[0].lista : [];
     d.passagens = r[1] ? r[1].lista : [];
     [r[2], r[3], r[4], r[5]].forEach(function (x) { if (x) Object.assign(d, x); });
@@ -970,9 +1003,12 @@ async function pacoteDe(ids) {
         var plano = await Banco.ler('a-' + m.id);
         if (!plano) continue;
         var partes = {};
-        var chaves = ['a', 'aut', 'pas', 'conc', 'deb', 'quiz', 'rev', 'apl', 'pesq', 't'];
+        var chaves = ['a', 'conc', 'deb', 'quiz', 'rev', 'apl', 'pesq', 't'];
         var r = await Promise.all(chaves.map(function (c) { return Banco.ler(c + '-' + m.id); }));
         chaves.forEach(function (c, k) { partes[c] = r[k]; });
+        var la = await lerLista('aut', m.id), lp = await lerLista('pas', m.id);
+        partes.aut = la ? { lista: la.lista, feitos: la.feitos } : null;
+        partes.pas = lp ? { lista: lp.lista, feitos: lp.feitos } : null;
         partes.mod = await Promise.all(Array.from({ length: plano.n_modulos || 0 }, function (_, k) { return Banco.ler('mod-' + m.id + '-' + k); }));
         partes.f = await Promise.all(Array.from({ length: (plano.n_secoes || 1) > 1 ? plano.n_secoes : 0 }, function (_, k) { return Banco.ler('f-' + m.id + '-' + k); }));
         var mat = await lerMaterial(m.id);
@@ -1027,8 +1063,10 @@ async function restaurarTexto(texto) {
         await Banco.gravar('a-' + id, plano);
         for (var k = 0; k < p.mod.length; k++) if (p.mod[k]) await Banco.gravar('mod-' + id + '-' + k, p.mod[k]);
         if (plano.n_secoes > 1) for (k = 0; k < p.f.length; k++) if (p.f[k]) await Banco.gravar('f-' + id + '-' + k, p.f[k]);
-        var outras = ['aut', 'pas', 'conc', 'deb', 'quiz', 'rev', 'apl', 'pesq'];
+        var outras = ['conc', 'deb', 'quiz', 'rev', 'apl', 'pesq'];
         for (k = 0; k < outras.length; k++) if (p[outras[k]]) await Banco.gravar(outras[k] + '-' + id, p[outras[k]]);
+        if (p.aut) await gravarLista('aut', id, lista(p.aut.lista), p.aut.feitos || lista(p.aut.lista).length);
+        if (p.pas) await gravarLista('pas', id, lista(p.pas.lista), p.pas.feitos || lista(p.pas.lista).length);
         var pedacos = dividir(p.material || '', 200000);
         for (k = 0; k < pedacos.length; k++) await Banco.gravar('tp-' + id + '-' + k, { aula: id, texto: pedacos[k] });
         await Banco.gravar('t-' + id, Object.assign({}, p.t || {}, { n: pedacos.length, completo: true }));
@@ -1361,7 +1399,11 @@ function telaMenuMaterial(id) {
 /* tudo: também o meta, o progresso e as conversas; manterLeitura: guarda o material lido. */
 async function apagarConteudo(id, tudo, manterLeitura) {
     var plano = await Banco.ler('a-' + id), t = await Banco.ler('t-' + id);
-    var chaves = ['a-', 'aut-', 'pas-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'pesq-'].map(function (c) { return c + id; });
+    var ea = await Banco.ler('aut-' + id), ep = await Banco.ler('pas-' + id);
+    var pedacos = [];
+    for (var x = 0; x < ((ea && ea.partes) || 0); x++) pedacos.push('autp-' + id + '-' + x);
+    for (x = 0; x < ((ep && ep.partes) || 0); x++) pedacos.push('pasp-' + id + '-' + x);
+    var chaves = pedacos.concat(['a-', 'aut-', 'pas-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'pesq-'].map(function (c) { return c + id; }));
     for (var i = 0; i < ((plano && plano.n_modulos) || 0); i++) chaves.push('mod-' + id + '-' + i);
     for (i = 0; i < ((plano && plano.n_secoes) || 0); i++) chaves.push('f-' + id + '-' + i);
     if (!manterLeitura) {

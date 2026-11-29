@@ -216,7 +216,8 @@ await p.close();
 
 // ---------------------------------------------------------------- 3. texto colado grande, sem conector de pesquisa
 console.log('3. texto grande colado (fichamento) e sem conector');
-p = await novaPagina(ctx, 'window.__semConector = true;');
+// passagens grandes (cerca de 55 KB cada): no formato antigo, a lista num documento só passava do limite do banco
+p = await novaPagina(ctx, 'window.__semConector = true; window.__passagemGrande = true;');
 await p.goto('https://teste.local/');
 await esperarTexto(p, 'Novo material');
 await p.click('#nova');
@@ -238,6 +239,38 @@ await esperarTexto(p, 'De onde vem cada informação');
 await p.click('text=De onde vem cada informação');
 confere(await p.isVisible('text=não houve pesquisa'), 'legenda diz que não houve pesquisa');
 await p.screenshot({ path: path.join(capturas, 'shot-teologia-aula.png'), fullPage: true });
+const tamanhos = await p.evaluate(() => { const db = JSON.parse(localStorage.getItem('__mockdb')); return Object.keys(db).map(k => [k.split('/').pop(), JSON.stringify(db[k]).length]); });
+const pasPedacos = tamanhos.filter(([k]) => k.startsWith('pasp-'));
+confere(pasPedacos.length >= 2 && Math.max(...tamanhos.map(t => t[1])) < 250000, 'passagens grandes guardadas em ' + pasPedacos.length + ' pedaços, nenhum documento acima do limite');
+await p.click('#aba-passagens');
+const nPas = await p.$$eval('[data-pas]', r => r.length);
+confere(nPas === 5, 'a aba Passagens junta os pedaços: ' + nPas + ' passagens');
+confere(p.erros.length === 0, 'sem erros de JavaScript: ' + p.erros.join(' | '));
+await p.close();
+
+// ---------------------------------------------------------------- 3b. aula parada no formato antigo (lista num documento só)
+console.log('3b. aula parada no formato antigo continua de onde parou');
+p = await novaPagina(ctx, 'window.__semConector = true;');
+await p.goto('https://teste.local/');
+await esperarTexto(p, 'Novo material');
+const alvo = await p.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('__mockdb')), base = 'data/users/u_teste/';
+    const metas = Object.keys(db).filter(k => k.startsWith(base + 'm-')).map(k => db[k]).sort((a, b) => b.criada - a.criada);
+    const id = metas[0].id, est = db[base + 'aut-' + id];
+    let itens = [];
+    for (let k = 0; k < est.partes; k++) { itens = itens.concat(db[base + 'autp-' + id + '-' + k].lista); delete db[base + 'autp-' + id + '-' + k]; }
+    db[base + 'aut-' + id] = { lista: itens.slice(0, 3), feitos: 3 };          // como era antes: um documento só, faltando o último autor
+    db[base + 'm-' + id].estado = 'erro'; db[base + 'm-' + id].erro = 'The document body exceeds the size limit.';
+    localStorage.setItem('__mockdb', JSON.stringify(db));
+    return { id, total: itens.length };
+});
+await p.reload();
+await esperarTexto(p, 'Continuar de onde parou');
+await p.click('[data-continuar="' + alvo.id + '"]');
+await p.waitForFunction(id => !document.querySelector('[data-continuar="' + id + '"]') && document.querySelector('[data-abrir="' + id + '"]'), alvo.id, { timeout: 60000 });
+const depois = await p.evaluate(id => { const db = JSON.parse(localStorage.getItem('__mockdb')), base = 'data/users/u_teste/'; const e = db[base + 'aut-' + id]; let n = 0; for (let k = 0; k < (e.partes || 0); k++) n += db[base + 'autp-' + id + '-' + k].lista.length; return { antigo: 'lista' in e, n, feitos: e.feitos }; }, alvo.id);
+const autoresPedidos = (await p.evaluate(() => window.__pedidos)).filter(x => /verbete completo/.test(x.fim) || x.fim.includes('Só obras reais')).length;
+confere(!depois.antigo && depois.n === alvo.total && autoresPedidos === 1, 'converteu o documento antigo em pedaços e escreveu só o autor que faltava (' + depois.n + ' de ' + alvo.total + ', ' + autoresPedidos + ' pedido)');
 confere(p.erros.length === 0, 'sem erros de JavaScript: ' + p.erros.join(' | '));
 await p.close();
 await ctx.close();

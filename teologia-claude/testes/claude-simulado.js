@@ -44,7 +44,7 @@
                     set: async function (v) {
                         await espera(3);
                         var t = JSON.stringify(v);
-                        if (t.length > 1000000) throw { code: 'too_large', message: 'documento grande demais' };
+                        if (new TextEncoder().encode(t).length > (window.__limiteDoc || 250000)) throw { message: 'The document body exceeds the size limit.' };
                         docs[c] = JSON.parse(t); salvar();
                     },
                     delete: async function () { delete docs[c]; salvar(); }
@@ -102,7 +102,7 @@
         if (p.indexOf('estudo de cada uma destas passagens') >= 0) {
             var gp = JSON.parse(p.match(/passagens bíblicas: (\[.*?\])\./)[1]);
             return { passagens: gp.map(function (x) { return { referencia: x.referencia, citada_no_material: x.citada_no_material, como_o_material_usa: 'Como prova.',
-                contexto: 'Carta aos romanos, c. 57 d.C.', sentido: 'Deus justifica o ímpio.',
+                contexto: 'Carta aos romanos, c. 57 d.C.', sentido: 'Deus justifica o ímpio.' + (window.__passagemGrande ? ' ' + 'Estudo longo. '.repeat(3900) : ''),
                 termos_originais: [{ original: 'δικαιοσύνη', transliteracao: 'dikaiosýnē', lingua: 'grego', significado: 'justiça', observacao: 'termo forense' },
                                    { original: 'צְדָקָה', transliteracao: 'tsedaqah', lingua: 'hebraico', significado: 'justiça', observacao: 'fidelidade à aliança' }],
                 interpretacoes: [{ tradicao: 'Luterana', leitura: 'imputação' }, { tradicao: 'Católica', leitura: 'infusão' }],
