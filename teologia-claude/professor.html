@@ -69,6 +69,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
     padding-right: max(12px, env(safe-area-inset-right, 0px));
 }
 #abas::-webkit-scrollbar { display: none; }
+[hidden] { display: none !important; }   /* senão o display das regras acima vence o atributo hidden */
 #abas button {
     flex: 0 0 auto; border: 1px solid var(--linha); border-radius: 999px; background: var(--papel);
     padding: 5px 13px; font-size: 14px; cursor: pointer;
@@ -155,6 +156,12 @@ a.botao { text-decoration: none; color: inherit; }
 .alternativa { display: block; width: 100%; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--linha); background: var(--papel); cursor: pointer; }
 .alternativa.certa { border-color: var(--acento); background: var(--certo-fundo); }
 .alternativa.errada { border-color: var(--erro); background: var(--errado-fundo); }
+.alternativa.marcada { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+.alternativa:disabled { cursor: default; color: inherit; }
+.prova-item.pronta-para { border-color: var(--latao); box-shadow: 0 0 0 2px var(--latao); }
+.fonte-item { display: flex; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--linha); }
+.fonte-item:first-child { border-top: 0; }
+.fonte-item > div { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .placar { font-size: 14px; color: var(--fraco); font-variant-numeric: tabular-nums; }
 .flash { min-height: 220px; width: 100%; display: grid; place-items: center; text-align: center; font: 20px/1.4 var(--display); padding: 24px; cursor: pointer; }
 .flash .lado { font: 600 11.5px/1 var(--texto); letter-spacing: .1em; text-transform: uppercase; color: var(--fraco); margin-bottom: 10px; }
@@ -435,9 +442,26 @@ function genero(id) { return GENEROS.filter(function (g) { return g.id === id; }
 function objetivo(id) { return OBJETIVOS.filter(function (o) { return o.id === id; })[0] || OBJETIVOS[0]; }
 
 function sobreOMaterial(m) {
-    var o = objetivo(m.objetivo);
+    var o = objetivo(m.objetivo), fs = listaFontes(m);
     return 'O material é ' + genero(m.genero).desc + '. Objetivo do aluno: ' + o.nome.toLowerCase() + '.' +
+        (fs.length > 1 ? '\nO material reúne ' + fs.length + ' fontes, que aparecem nele como "## Fonte N — nome": ' +
+            fs.map(function (f, k) { return (k + 1) + ') ' + f.nome; }).join('; ') + '. ' +
+            'Use TODAS as fontes, sem deixar nenhuma de lado. Compare-as: diga onde concordam, onde uma completa a outra e onde divergem (e por quê). ' +
+            'Ao ensinar, diga de qual fonte vem cada ponto, por exemplo "(Fonte 2)".' : '') +
         (m.obs ? '\nObservações do aluno: ' + m.obs : '');
+}
+
+/* As fontes de uma aula: [{tipo: pdf|imagens|texto, nome}]. Aulas de antes das
+   várias fontes tinham uma só, descrita em m.fonte e m.nome. */
+function listaFontes(m) {
+    return Array.isArray(m.fontes) && m.fontes.length ? m.fontes : [{ tipo: m.fonte || 'pdf', nome: m.nome || m.titulo || 'Material' }];
+}
+/* A primeira fonte de arquivo (PDF ou fotos) que ainda falta ler; -1 se nenhuma. */
+function proximaFonteArquivo(m, t) {
+    if (t && t.completo) return -1;
+    var fs = listaFontes(m), j = t && t.j !== undefined ? t.j : 0;
+    for (; j < fs.length; j++) if (fs[j].tipo !== 'texto') return j;
+    return -1;
 }
 
 /* O texto-base que acompanha os pedidos: o material inteiro, quando cabe;
@@ -644,12 +668,13 @@ async function lerMaterial(id) {
     return { info: t, texto: partes.map(function (p) { return p ? p.texto : ''; }).join('\n\n') };
 }
 
-async function preparar(id, fonte) {
+async function preparar(id, novas) {
     if (gerando[id]) return;
-    if (fonte) fontes[id] = fonte; else fonte = fontes[id] || null;
+    // novas: os arquivos escolhidos agora, por número da fonte (os de texto ficam no banco)
+    if (novas) fontes[id] = Object.assign(fontes[id] || [], novas);
     var m = Banco.meta(id);
     gerando[id] = { texto: 'Começando…', etapa: 0 };
-    m.estado = 'gerando'; delete m.erro; delete m.precisaArquivo;
+    m.estado = 'gerando'; delete m.erro; delete m.precisaArquivo; delete m.faltaFonte;
     await Banco.salvarMeta(m);
     redesenharSeInicio();
     var trava = null;
@@ -659,44 +684,66 @@ async function preparar(id, fonte) {
         var s = await obterSample();
         if (!s) throw { message: 'Este app precisa ser aberto dentro do Claude (no app ou em claude.ai).' };
 
-        /* 1. ler o material, em janelas de LOTE páginas, cada uma guardada */
+        /* 1. ler o material, fonte por fonte, em janelas de LOTE páginas, cada uma guardada */
+        var lfs = listaFontes(m), mem = fontes[id] || [];
         var t = await Banco.ler('t-' + id);
         if (!t || !t.completo) {
-            if (!fonte) throw { message: 'A leitura não terminou. Escolha o arquivo de novo para continuar de onde parou.', precisaArquivo: true };
-            var leitor = await abrirFonte(fonte);
-            if (!t || t.paginas !== leitor.total) t = { n: 0, paginas: leitor.total, lote: LOTE, completo: false, imagens: 0 };
-            for (var ini = t.n * LOTE; ini < leitor.total; ini += LOTE) {
-                var fim = Math.min(leitor.total, ini + LOTE);
-                andar(0, 'Lendo as páginas ' + (ini + 1) + ' a ' + fim + ' de ' + leitor.total + '…');
-                var pags = [];
-                for (var n = ini + 1; n <= fim; n++) pags.push(await leitor.pagina(n));
-                // páginas com bastante texto vão direto; slides, figuras e escaneados vão como imagem ao Claude
-                var precisaImagem = m.imagens || pags.some(function (p) { return p.texto.replace(/\s/g, '').length < 400; });
-                var texto;
-                if (!precisaImagem) {
-                    texto = pags.map(function (p, j) { return '### Página ' + (ini + j + 1) + '\n\n' + p.texto; }).join('\n\n');
+            if (!t) t = { n: 0, j: 0, n0: 0, feitas: 0, total: 0, completo: false, imagens: 0 };
+            // leitura de antes das várias fontes: uma fonte só, guardada em t.n janelas
+            if (t.j === undefined) { t.j = 0; t.n0 = 0; t.feitas = (t.n || 0) * (t.lote || LOTE); t.total = t.paginas || 0; }
+            while (t.j < lfs.length) {
+                var F = lfs[t.j];
+                var cab = lfs.length > 1 ? '## Fonte ' + (t.j + 1) + ' — ' + F.nome + '\n\n' : '';
+                if (F.tipo === 'texto') {
+                    var tx = await Banco.ler('fx-' + id + '-' + t.j);
+                    var peds = dividir(cab + (tx ? tx.texto : ''), 100000);
+                    for (var q = 0; q < peds.length; q++) await Banco.gravar('tp-' + id + '-' + (t.n0 + q), { aula: id, texto: peds[q] });
+                    t.n = t.n0 + peds.length;
                 } else {
-                    if (!limites || !limites.images) throw { message: 'Esta tela não consegue mandar imagens ao Claude. Abra pelo app do Claude ou por claude.ai e permita imagens.' };
-                    var imgs = [];
-                    for (var j = 0; j < pags.length; j++) imgs = imgs.concat(await pags[j].imagens());
-                    var textos = pags.map(function (p, j) { return p.texto ? 'Página ' + (ini + j + 1) + ': ' + p.texto : ''; }).filter(Boolean).join('\n\n');
-                    // cada página são duas imagens; se a tela aceita menos imagens por pedido, divide a janela
-                    var porPedido = Math.max(2, Math.floor((limites.images.maxCount || 6) / 2) * 2), lidos = [];
-                    for (var c0 = 0; c0 < imgs.length; c0 += porPedido) {
-                        var pIni = ini + c0 / 2 + 1, pFim = Math.min(fim, ini + (c0 + porPedido) / 2);
-                        var r = await s(
-                            'As imagens são as páginas ' + pIni + ' a ' + pFim + ' (de ' + leitor.total + ') de ' + genero(m.genero).desc + ' (em geral de teologia). ' +
-                            'Cada página vem em duas imagens, na ordem: a metade de cima e a metade de baixo (elas se sobrepõem um pouco; não repita o que aparece nas duas).\n\n' +
-                            (textos ? 'O texto que o arquivo tem dessas páginas (use para conferir a grafia, inclusive de palavras em hebraico e grego):\n' + textos + '\n\n' : '') +
-                            'Transcreva cada página com fidelidade total, na língua original da página (não traduza aqui), em Markdown, começando cada uma com "### Página N — título (se houver)". Inclua TODO o texto, inclusive o pequeno: títulos, parágrafos, rótulos, legendas, referências bíblicas, palavras em hebraico ou grego (na escrita original e, se a página trouxer, a transliteração), números, tabelas (como lista), esquemas e gráficos (descreva o que mostram), notas de rodapé, fontes e citações. Não resuma e não comente: só transcreva. Se algo estiver ilegível, escreva [ilegível].',
-                            { images: imgs.slice(c0, c0 + porPedido), modelTier: 'complex' });
-                        lidos.push(r.text);
+                    var src = mem[t.j];
+                    if (!src) throw { message: 'A leitura parou no meio. Escolha de novo o arquivo "' + F.nome + '" para continuar de onde parou.', precisaArquivo: true, falta: t.j };
+                    var leitor = await abrirFonte(src);
+                    // outro arquivo com o mesmo nome: esta fonte recomeça do zero
+                    if (t.total && t.total !== leitor.total) { t.n = t.n0; t.feitas = 0; }
+                    t.total = leitor.total;
+                    var deQual = lfs.length > 1 ? ' da fonte ' + (t.j + 1) + ' de ' + lfs.length : '';
+                    for (var ini = t.feitas; ini < leitor.total; ini += LOTE) {
+                        var fim = Math.min(leitor.total, ini + LOTE);
+                        andar(0, 'Lendo as páginas ' + (ini + 1) + ' a ' + fim + ' de ' + leitor.total + deQual + '…');
+                        var pags = [];
+                        for (var n = ini + 1; n <= fim; n++) pags.push(await leitor.pagina(n));
+                        // páginas com bastante texto vão direto; slides, figuras e escaneados vão como imagem ao Claude
+                        var precisaImagem = m.imagens || pags.some(function (p) { return p.texto.replace(/\s/g, '').length < 400; });
+                        var texto;
+                        if (!precisaImagem) {
+                            texto = pags.map(function (p, j) { return '### Página ' + (ini + j + 1) + '\n\n' + p.texto; }).join('\n\n');
+                        } else {
+                            if (!limites || !limites.images) throw { message: 'Esta tela não consegue mandar imagens ao Claude. Abra pelo app do Claude ou por claude.ai e permita imagens.' };
+                            var imgs = [];
+                            for (var j = 0; j < pags.length; j++) imgs = imgs.concat(await pags[j].imagens());
+                            var textos = pags.map(function (p, j) { return p.texto ? 'Página ' + (ini + j + 1) + ': ' + p.texto : ''; }).filter(Boolean).join('\n\n');
+                            // cada página são duas imagens; se a tela aceita menos imagens por pedido, divide a janela
+                            var porPedido = Math.max(2, Math.floor((limites.images.maxCount || 6) / 2) * 2), lidos = [];
+                            for (var c0 = 0; c0 < imgs.length; c0 += porPedido) {
+                                var pIni = ini + c0 / 2 + 1, pFim = Math.min(fim, ini + (c0 + porPedido) / 2);
+                                var r = await s(
+                                    'As imagens são as páginas ' + pIni + ' a ' + pFim + ' (de ' + leitor.total + ')' + (lfs.length > 1 ? ' do arquivo "' + F.nome + '"' : '') + ' de ' + genero(m.genero).desc + ' (em geral de teologia). ' +
+                                    'Cada página vem em duas imagens, na ordem: a metade de cima e a metade de baixo (elas se sobrepõem um pouco; não repita o que aparece nas duas).\n\n' +
+                                    (textos ? 'O texto que o arquivo tem dessas páginas (use para conferir a grafia, inclusive de palavras em hebraico e grego):\n' + textos + '\n\n' : '') +
+                                    'Transcreva cada página com fidelidade total, na língua original da página (não traduza aqui), em Markdown, começando cada uma com "### Página N — título (se houver)". Inclua TODO o texto, inclusive o pequeno: títulos, parágrafos, rótulos, legendas, referências bíblicas, palavras em hebraico ou grego (na escrita original e, se a página trouxer, a transliteração), números, tabelas (como lista), esquemas e gráficos (descreva o que mostram), notas de rodapé, fontes e citações. Não resuma e não comente: só transcreva. Se algo estiver ilegível, escreva [ilegível].',
+                                    { images: imgs.slice(c0, c0 + porPedido), modelTier: 'complex' });
+                                lidos.push(r.text);
+                            }
+                            texto = lidos.join('\n\n');
+                            t.imagens = (t.imagens || 0) + pags.length;
+                        }
+                        await Banco.gravar('tp-' + id + '-' + t.n, { aula: id, texto: (ini === 0 ? cab : '') + texto });
+                        t.n++;
+                        t.feitas = fim;
+                        await Banco.gravar('t-' + id, t);
                     }
-                    texto = lidos.join('\n\n');
-                    t.imagens = (t.imagens || 0) + pags.length;
                 }
-                await Banco.gravar('tp-' + id + '-' + t.n, { aula: id, texto: texto });
-                t.n++;
+                t.j++; t.n0 = t.n; t.feitas = 0; t.total = 0;
                 await Banco.gravar('t-' + id, t);
             }
             t.completo = true;
@@ -876,11 +923,13 @@ async function preparar(id, fonte) {
                 'Agora a parte de aplicação, conforme o objetivo do aluno. ' + obj.pedido + '\n\n' +
                 'Responda só com JSON: {"titulo": "' + obj.aba + '", "secoes": [{"titulo": "...", "conteudo": "Markdown"}]}' }
         ];
+        partes.push({ etapa: 9, chave: 'prova', texto: 'Prova final da semana…', pedido: pedidoProva(lista(plano.modulos)) });
         for (var k = 0; k < partes.length; k++) {
             var p = partes[k];
             if (await Banco.ler(p.chave + '-' + id)) continue;
             andar(p.etapa, p.texto);
             var o = await s.json(contexto(d) + p.pedido, { modelTier: 'complex' });
+            if (p.chave === 'prova') o = { questoes: lista(o.questoes).slice(0, 10) };
             await Banco.gravar(p.chave + '-' + id, o);
         }
 
@@ -895,8 +944,10 @@ async function preparar(id, fonte) {
         m.erro = traduzirErro(e);
         var tt = null;
         try { tt = await Banco.ler('t-' + id); } catch (x) {}
-        // a leitura não terminou: se a página for recarregada, o arquivo terá de ser escolhido de novo
-        m.precisaArquivo = !(tt && tt.completo) && m.fonte !== 'texto';
+        // a leitura não terminou: se a página for recarregada, o arquivo da fonte em leitura terá de ser escolhido de novo
+        var falta = e && e.falta !== undefined ? e.falta : proximaFonteArquivo(m, tt);
+        m.precisaArquivo = falta >= 0;
+        if (falta >= 0) m.faltaFonte = falta;
         await Banco.salvarMeta(m).catch(function () {});
         aviso(m.erro, 9000);
     } finally {
@@ -999,12 +1050,13 @@ async function lerAula(id) {
         return Banco.ler('mod-' + id + '-' + i).then(function (x) { return x || { titulo: plano.modulos[i].titulo, explicacao: '(este módulo não foi escrito)' }; });
     }));
     d.plano_modulos = plano.modulos;
-    var r = await Promise.all([lerLista('aut', id), lerLista('pas', id)].concat(['conc', 'deb', 'quiz', 'rev', 'apl', 'pesq'].map(function (c) { return Banco.ler(c + '-' + id); })));
+    var r = await Promise.all([lerLista('aut', id), lerLista('pas', id)].concat(['conc', 'deb', 'quiz', 'rev', 'apl', 'pesq', 'prova'].map(function (c) { return Banco.ler(c + '-' + id); })));
     d.autores = r[0] ? r[0].lista : [];
     d.passagens = r[1] ? r[1].lista : [];
     [r[2], r[3], r[4], r[5]].forEach(function (x) { if (x) Object.assign(d, x); });
     d.aplicacao = r[6] || null;
     d.pesquisa = r[7] || { feita: false };
+    d.prova = r[8] && lista(r[8].questoes).length ? r[8] : null;
     d.dossie = d.pesquisa.feita ? d.pesquisa.dossie : '';
     var mat = await lerMaterial(id);
     d.material = mat ? mat.texto : '';
@@ -1033,7 +1085,7 @@ async function pacoteDe(ids) {
         var plano = await Banco.ler('a-' + m.id);
         if (!plano) continue;
         var partes = {};
-        var chaves = ['a', 'conc', 'deb', 'quiz', 'rev', 'apl', 'pesq', 't'];
+        var chaves = ['a', 'conc', 'deb', 'quiz', 'rev', 'apl', 'pesq', 'prova', 't'];
         var r = await Promise.all(chaves.map(function (c) { return Banco.ler(c + '-' + m.id); }));
         chaves.forEach(function (c, k) { partes[c] = r[k]; });
         var la = await lerLista('aut', m.id), lp = await lerLista('pas', m.id);
@@ -1093,7 +1145,7 @@ async function restaurarTexto(texto) {
         await Banco.gravar('a-' + id, plano);
         for (var k = 0; k < p.mod.length; k++) if (p.mod[k]) await Banco.gravar('mod-' + id + '-' + k, p.mod[k]);
         if (plano.n_secoes > 1) for (k = 0; k < p.f.length; k++) if (p.f[k]) await Banco.gravar('f-' + id + '-' + k, p.f[k]);
-        var outras = ['conc', 'deb', 'quiz', 'rev', 'apl', 'pesq'];
+        var outras = ['conc', 'deb', 'quiz', 'rev', 'apl', 'pesq', 'prova'];
         for (k = 0; k < outras.length; k++) if (p[outras[k]]) await Banco.gravar(outras[k] + '-' + id, p[outras[k]]);
         if (p.aut) await gravarLista('aut', id, lista(p.aut.lista), p.aut.feitos || lista(p.aut.lista).length);
         if (p.pas) await gravarLista('pas', id, lista(p.pas.lista), p.pas.feitos || lista(p.pas.lista).length);
@@ -1193,26 +1245,48 @@ $arquivo.onchange = async function () {
     var fs = Array.prototype.slice.call($arquivo.files);
     $arquivo.value = '';
     if (!fs.length) return;
-    var fonte = await fonteDeArquivos(fs);
-    if (!fonte) return;
-    if (paraContinuar) { var idc = paraContinuar; paraContinuar = null; preparar(idc, fonte); return; }
-    if (aoEscolher) aoEscolher(fonte);
+    var novas = await fontesDeArquivos(fs);
+    if (!novas.length) return;
+    if (paraContinuar) { var idc = paraContinuar; paraContinuar = null; continuarCom(idc, novas); return; }
+    if (aoEscolher) aoEscolher(novas);
 };
-async function fonteDeArquivos(fs) {
+/* Os arquivos escolhidos viram fontes: cada PDF é uma fonte, cada arquivo de
+   texto é outra, e as fotos escolhidas juntas são uma fonte só (as páginas). */
+async function fontesDeArquivos(fs) {
     var pdf = fs.filter(function (f) { return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
-    var img = fs.filter(function (f) { return /^image\//.test(f.type); });
-    var txt = fs.filter(function (f) { return /^text\//.test(f.type) || /\.(txt|md)$/i.test(f.name); });
-    if (pdf.length === 1 && fs.length === 1) return { tipo: 'pdf', arquivo: pdf[0], nome: pdf[0].name };
-    if (img.length === fs.length) {
+    var img = fs.filter(function (f) { return /^image\//.test(f.type) && pdf.indexOf(f) < 0; });
+    var txt = fs.filter(function (f) { return (/^text\//.test(f.type) || /\.(txt|md)$/i.test(f.name)) && pdf.indexOf(f) < 0 && img.indexOf(f) < 0; });
+    var saida = pdf.map(function (f) { return { tipo: 'pdf', arquivo: f, nome: f.name }; });
+    if (img.length) {
         img.sort(function (a, b) { return a.name.localeCompare(b.name, 'pt', { numeric: true }); });
-        return { tipo: 'imagens', arquivos: img, nome: img.length === 1 ? img[0].name : img.length + ' imagens' };
+        saida.push({ tipo: 'imagens', arquivos: img, nome: img.length === 1 ? img[0].name : img.length + ' fotos (' + img[0].name + '…)' });
     }
-    if (txt.length === fs.length) {
-        var textos = await Promise.all(txt.map(function (f) { return f.text(); }));
-        return { tipo: 'texto', texto: textos.join('\n\n'), nome: txt[0].name };
-    }
-    aviso('Escolha um PDF, um ou mais arquivos de texto (.txt, .md) ou várias fotos de páginas. Word e EPUB: salve como PDF antes.', 8000);
-    return null;
+    for (var i = 0; i < txt.length; i++) saida.push({ tipo: 'texto', texto: await txt[i].text(), nome: txt[i].name });
+    if (saida.length < fs.length - (img.length ? img.length - 1 : 0))
+        aviso('Alguns arquivos ficaram de fora: escolha PDF, texto (.txt, .md) ou fotos das páginas. Word e EPUB: salve como PDF antes.', 8000);
+    return saida;
+}
+/* "Continuar" depois de recarregar a página: os arquivos escolhidos entram no
+   lugar das fontes que faltam, pelo nome; sem nome igual, no da fonte que parou. */
+function continuarCom(id, novas) {
+    var m = Banco.meta(id), lfs = listaFontes(m), mapa = {};
+    var faltam = lfs.map(function (f, k) { return k; }).filter(function (k) { return k >= (m.faltaFonte || 0) && lfs[k].tipo !== 'texto'; });
+    var sobra = [];
+    novas.forEach(function (f) {
+        var k = faltam.filter(function (k) { return lfs[k].nome === f.nome && lfs[k].tipo === f.tipo && !mapa[k]; })[0];
+        if (k === undefined) sobra.push(f); else mapa[k] = f;
+    });
+    var parou = m.faltaFonte || 0;
+    if (!mapa[parou] && sobra.length) mapa[parou] = sobra.shift();
+    if (!mapa[parou]) { aviso('Escolha o arquivo "' + lfs[parou].nome + '" para continuar.', 7000); return; }
+    var arr = [];
+    Object.keys(mapa).forEach(function (k) { arr[+k] = mapa[k]; });
+    preparar(id, arr);
+}
+function falta(m) {
+    if (!m.precisaArquivo) return null;
+    var k = m.faltaFonte || 0;
+    return fontes[m.id] && fontes[m.id][k] ? null : listaFontes(m)[k];
 }
 
 function telaInicio() {
@@ -1263,7 +1337,7 @@ function telaInicio() {
             ao(raiz, '[data-continuar]', function (n, ev) {
                 ev.stopPropagation();
                 var m = Banco.meta(n.dataset.continuar);
-                if (m.precisaArquivo && !fontes[m.id]) { paraContinuar = m.id; aoEscolher = null; $arquivo.click(); } else preparar(m.id, fontes[m.id] || null);
+                if (falta(m)) { paraContinuar = m.id; aoEscolher = null; $arquivo.click(); } else preparar(m.id, null);
             });
             ao(raiz, '[data-menu]', function (n, ev) { ev.stopPropagation(); ir(telaMenuMaterial(n.dataset.menu)); });
             ao(raiz, '[data-levar]', function (n, ev) {
@@ -1303,7 +1377,7 @@ function cartaoMaterial(m) {
         corpo = NATIVO ? '<p class="fraco peq">Esta aula ainda não ficou pronta no Claude.</p>' :
             '<p class="peq" style="color:var(--erro);margin:8px 0">' +
             esc(m.estado === 'erro' ? m.erro : 'A preparação parou no meio (a tela foi fechada).') + '</p>' +
-            '<button class="botao principal" data-continuar="' + id + '">' + (m.precisaArquivo && !fontes[m.id] ? 'Escolher o arquivo e continuar' : 'Continuar de onde parou') + '</button>';
+            '<button class="botao principal" data-continuar="' + id + '">' + (falta(m) ? 'Escolher "' + esc(falta(m).nome) + '" e continuar' : 'Continuar de onde parou') + '</button>';
     }
     return '<div class="cartao' + (m.estado === 'pronta' ? ' toque" data-abrir="' + id : '') + '">' +
         '<div class="titulo-licao"><div><h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
@@ -1325,9 +1399,9 @@ async function progressoNosCartoes(raiz) {
     }
 }
 
-/* Novo material: arquivo ou texto colado, tipo e objetivo. */
+/* Novo material: uma ou várias fontes (PDFs, fotos, textos colados), tipo e objetivo. */
 function telaNovo() {
-    var fonte = null, est = null;
+    var lfs = [], est = null;
     var tela = {
         titulo: 'Novo material',
         desenhar: function (raiz) {
@@ -1337,10 +1411,12 @@ function telaNovo() {
                 }).join('') + '</div>';
             }
             raiz.innerHTML = '<div class="pilha">' +
-                '<div class="cartao"><span class="rotulo">1. O material</span>' +
-                '<div class="botoes"><button class="botao principal" id="escolher">Escolher arquivo</button></div>' +
-                '<p class="fraco peq" id="escolhido" style="margin:8px 0">PDF (com texto ou escaneado), texto (.txt, .md) ou fotos das páginas.</p>' +
-                '<details><summary>Ou colar um texto</summary><p></p><textarea id="colado" placeholder="Cole aqui o texto do sermão, artigo, capítulo…"></textarea></details></div>' +
+                '<div class="cartao"><span class="rotulo">1. As fontes</span>' +
+                '<p class="fraco peq" style="margin:0 0 8px">Uma aula pode juntar várias fontes: PDFs (com texto ou escaneados), arquivos de texto (.txt, .md), fotos das páginas e textos colados. O professor usa todas, compara e diz de qual fonte vem cada ponto.</p>' +
+                '<div id="fontes"></div>' +
+                '<div class="botoes"><button class="botao principal" id="escolher">＋ PDF, texto ou fotos</button></div>' +
+                '<details id="colar"><summary>＋ Colar um texto</summary><p></p><textarea id="colado" placeholder="Cole aqui o texto do sermão, artigo, capítulo…"></textarea>' +
+                '<div class="botoes"><button class="botao" id="addTexto">Adicionar este texto</button></div></details></div>' +
                 '<div class="cartao"><span class="rotulo">2. O que é</span>' + chips('genero', GENEROS, 'aula') + '</div>' +
                 '<div class="cartao"><span class="rotulo">3. Para quê</span>' + chips('objetivo', OBJETIVOS, 'dominar') +
                 '<p class="fraco peq" style="margin:6px 0 0">Além da aula, dos exercícios e dos debates, o professor prepara uma parte própria para esse objetivo.</p></div>' +
@@ -1351,40 +1427,61 @@ function telaNovo() {
                 '<input type="text" id="obs" placeholder="Ex.: minha igreja é batista; foco em soteriologia; vou pregar para jovens">' +
                 '</div></div>' +
                 '<button class="botao principal largo" id="preparar">Preparar a aula</button></div>';
-            var $esc = raiz.querySelector('#escolhido'), $gen = function () { return raiz.querySelector('input[name=genero]:checked').value; };
+            var $gen = function () { return raiz.querySelector('input[name=genero]:checked').value; };
+            var $f = raiz.querySelector('#fontes'), $col = raiz.querySelector('#colado');
+            function rotulo(f) {
+                return f.tipo === 'pdf' ? 'PDF' : f.tipo === 'imagens' ? (f.arquivos.length === 1 ? 'foto' : f.arquivos.length + ' fotos') : Math.max(1, Math.round(f.texto.length / 1000)) + ' mil caracteres';
+            }
             function mostrar() {
-                if (fonte) $esc.innerHTML = '<b>' + esc(fonte.nome) + '</b>' + (fonte.tipo === 'texto' ? ' · ' + Math.round(fonte.texto.length / 1000) + ' mil caracteres' : '');
+                $f.innerHTML = lfs.length ? lfs.map(function (f, k) {
+                    return '<div class="fonte-item"><span class="marca">' + (k + 1) + '</span><div><b>' + esc(f.nome) + '</b> <span class="fraco peq">· ' + esc(rotulo(f)) + '</span></div>' +
+                        '<button class="icone" data-tirar="' + k + '" aria-label="Tirar esta fonte">✕</button></div>';
+                }).join('') : '<p class="fraco peq" style="margin:0 0 8px">Nenhuma fonte ainda.</p>';
+                ao($f, '[data-tirar]', function (b) { lfs.splice(+b.dataset.tirar, 1); mostrar(); });
             }
             mostrar();
             raiz.querySelectorAll('input[name=genero]').forEach(function (r) { r.onchange = function () { raiz.querySelector('#imagens').checked = $gen() === 'aula'; }; });
             raiz.querySelector('#imagens').checked = $gen() === 'aula';
             raiz.querySelector('#escolher').onclick = function () {
                 paraContinuar = null;
-                aoEscolher = function (f) { fonte = f; mostrar(); };
+                aoEscolher = function (novas) { lfs = lfs.concat(novas); mostrar(); };
                 $arquivo.click();
+            };
+            function textoColado() {
+                var t = $col.value.trim();
+                if (t.length < 200) return null;
+                var n = lfs.filter(function (f) { return f.colado; }).length + 1;
+                return { tipo: 'texto', texto: t, nome: 'Texto colado' + (n > 1 ? ' ' + n : ''), colado: true };
+            }
+            raiz.querySelector('#addTexto').onclick = function () {
+                var f = textoColado();
+                if (!f) { aviso('Cole um texto de pelo menos algumas linhas.'); return; }
+                lfs.push(f); $col.value = ''; raiz.querySelector('#colar').open = false; mostrar();
             };
             var $p = raiz.querySelector('#pesquisar'), $e = raiz.querySelector('#estPesq');
             function pintarPesq() { $e.textContent = est.texto; if (!est.ok) $p.checked = false; }
             if (est) pintarPesq(); else estadoPesquisa().then(function (r) { est = r; if ($e.isConnected) pintarPesq(); });
             raiz.querySelector('#preparar').onclick = async function () {
-                var colado = raiz.querySelector('#colado').value.trim();
-                var f = fonte || (colado.length > 200 ? { tipo: 'texto', texto: colado, nome: 'Texto colado' } : null);
-                if (!f) { aviso('Escolha um arquivo ou cole um texto (de pelo menos algumas linhas).'); return; }
+                var resto = textoColado();
+                if (resto) { lfs.push(resto); $col.value = ''; }
+                if (!lfs.length) { aviso('Escolha um arquivo ou cole um texto (de pelo menos algumas linhas).'); return; }
                 this.disabled = true;
                 var id = Date.now().toString(36);
-                var nome = String(f.nome).replace(/\.(pdf|txt|md|jpe?g|png|webp)$/i, '').replace(/[-_]+/g, ' ');
-                var m = { id: id, nome: f.nome, titulo: nome, criada: Date.now(), estado: 'nova', genero: $gen(),
+                var nome = lfs.length === 1 ? String(lfs[0].nome).replace(/\.(pdf|txt|md|jpe?g|png|webp)$/i, '').replace(/[-_]+/g, ' ')
+                    : String(lfs[0].nome).replace(/\.(pdf|txt|md|jpe?g|png|webp)$/i, '').replace(/[-_]+/g, ' ') + ' e mais ' + (lfs.length - 1);
+                var m = { id: id, nome: lfs.map(function (f) { return f.nome; }).join(' + '), titulo: nome, criada: Date.now(), estado: 'nova', genero: $gen(),
                     objetivo: raiz.querySelector('input[name=objetivo]:checked').value, obs: raiz.querySelector('#obs').value.trim().slice(0, 400),
-                    pesquisar: $p.checked, imagens: raiz.querySelector('#imagens').checked, fonte: f.tipo };
+                    pesquisar: $p.checked, imagens: raiz.querySelector('#imagens').checked, fonte: lfs[0].tipo,
+                    fontes: lfs.map(function (f) { return { tipo: f.tipo, nome: f.nome }; }) };
                 await Banco.salvarMeta(m);
-                if (f.tipo === 'texto') {
-                    // texto puro não precisa de leitura: já entra como material lido
-                    var pedacos = dividir(f.texto, 100000);
-                    for (var k = 0; k < pedacos.length; k++) await Banco.gravar('tp-' + id + '-' + k, { aula: id, texto: pedacos[k] });
-                    await Banco.gravar('t-' + id, { n: pedacos.length, completo: true, paginas: 0 });
+                // os textos ficam guardados (cada um no seu documento); os arquivos, na memória desta visita
+                var mem = [];
+                for (var k = 0; k < lfs.length; k++) {
+                    if (lfs[k].tipo === 'texto') await Banco.gravar('fx-' + id + '-' + k, { aula: id, texto: lfs[k].texto });
+                    else mem[k] = lfs[k];
                 }
                 pilha = [telaInicio()]; desenhar(true);
-                preparar(id, f.tipo === 'texto' ? null : f);
+                preparar(id, mem);
             };
         }
     };
@@ -1410,7 +1507,7 @@ function telaMenuMaterial(id) {
             if (r) r.onclick = function () {
                 confirmar(r, 'Toque de novo para refazer a aula', async function () {
                     await apagarConteudo(id, false, true);
-                    voltar(); preparar(id, fontes[id] || null);
+                    voltar(); preparar(id, null);
                 });
             };
             var a = raiz.querySelector('#apagar');
@@ -1433,12 +1530,14 @@ async function apagarConteudo(id, tudo, manterLeitura) {
     var pedacos = [];
     for (var x = 0; x < ((ea && ea.partes) || 0); x++) pedacos.push('autp-' + id + '-' + x);
     for (x = 0; x < ((ep && ep.partes) || 0); x++) pedacos.push('pasp-' + id + '-' + x);
-    var chaves = pedacos.concat(['a-', 'aut-', 'pas-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'pesq-'].map(function (c) { return c + id; }));
+    var chaves = pedacos.concat(['a-', 'aut-', 'pas-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'pesq-', 'prova-'].map(function (c) { return c + id; }));
     for (var i = 0; i < ((plano && plano.n_modulos) || 0); i++) chaves.push('mod-' + id + '-' + i);
     for (i = 0; i < ((plano && plano.n_secoes) || 0); i++) chaves.push('f-' + id + '-' + i);
     if (!manterLeitura) {
         chaves.push('t-' + id);
         for (i = 0; i < ((t && t.n) || 0); i++) chaves.push('tp-' + id + '-' + i);
+        var mm = Banco.meta(id);
+        if (mm) listaFontes(mm).forEach(function (f, k) { if (f.tipo === 'texto') chaves.push('fx-' + id + '-' + k); });
     }
     if (tudo) chaves.push('m-' + id, 'p-' + id);
     await Promise.all(chaves.map(function (k) { return Banco.apagar(k); }));
@@ -1613,8 +1712,116 @@ function abaAula(raiz, aula) {
                 : '<ol class="peq" style="margin:2px 0 0;padding-left:20px">' + g.map(function (i) { return '<li><b>' + esc(mods[i].titulo) + '</b></li>'; }).join('') + '</ol>') +
             '</div></div>';
     });
+    var pv = p.prova, todos = sem.length && feitos === sem.length;
+    html += '<div class="cartao toque modulo-item prova-item' + (todos ? ' pronta-para' : '') + '" id="prova">' +
+        '<div class="num">' + (pv ? pv.nota : '✎') + '</div><div><span class="rotulo latao">Fim da semana · Prova final</span>' +
+        '<b>' + (d.prova ? '10 questões sobre a semana inteira' : NATIVO ? 'A prova é criada no Claude' : 'Criar e fazer a prova final') + '</b>' +
+        '<div class="fraco peq">' + (pv ? 'Última nota: ' + pv.nota + '/' + pv.de + ' · melhor: ' + pv.melhor + '/' + pv.de
+            : todos ? 'Você estudou os 5 dias: hora de ver se entendeu tudo.' : 'Para fazer depois de estudar os dias (dá para fazer antes, se quiser).') + '</div></div></div>';
     raiz.innerHTML = html + '</div>';
     ao(raiz, '[data-dia]', function (n) { ir(telaDia(aula, +n.dataset.dia)); });
+    var bp = raiz.querySelector('#prova');
+    bp.onclick = async function () {
+        if (aula.d.prova) { ir(telaProva(aula)); return; }
+        if (NATIVO) { aviso('Esta aula foi levada antes de ter a prova final. No Claude, abra a aula, toque em "Criar e fazer a prova final" e leve a aula de novo para o app.', 9000); return; }
+        if (bp.dataset.ocupado) return;
+        bp.dataset.ocupado = '1';
+        bp.querySelector('b').innerHTML = '<span class="girando"></span>Escrevendo a prova…';
+        try { await criarProva(aula); ir(telaProva(aula)); }
+        catch (e) { aviso(traduzirErro(e), 8000); desenhar(false); }
+        finally { delete bp.dataset.ocupado; }
+    };
+}
+
+/* =========================================================
+   Prova final da semana: 10 questões sobre a aula inteira, para o
+   aluno ver se entendeu tudo. Feita junto com a aula; nas aulas
+   antigas, criada na hora em que o aluno pede.
+   ========================================================= */
+function pedidoProva(mods) {
+    return 'Escreva a PROVA FINAL DA SEMANA: exatamente 10 questões de múltipla escolha que verificam se o aluno ENTENDEU a aula inteira, não se decorou. ' +
+        'Cubra todos os dias e os pontos centrais de cada módulo (teses, autores, passagens e termos originais, debates entre tradições); inclua questões de compreensão, de distinção entre conceitos e posições parecidas, de interpretação de passagens e de aplicação a um caso; ' +
+        'das médias às difíceis. Alternativas erradas plausíveis (os erros que um aluno que não entendeu cometeria). Alterne a posição da correta.\n\n' +
+        'Os módulos da semana, para indicar de qual módulo vem cada questão:\n' +
+        mods.map(function (m, i) { return (i + 1) + '. ' + m.titulo + (m.dia ? ' (' + m.dia + ')' : ''); }).join('\n') + '\n\n' +
+        'Responda só com JSON: {"questoes": [{"pergunta": "...", "alternativas": ["A", "B", "C", "D"], "correta": 0, ' +
+        '"explicacao": "por que a correta está certa e onde o raciocínio das outras falha", "modulo": 1}]}';
+}
+async function criarProva(aula) {
+    var s = await obterSample();
+    if (!s) throw { message: 'Este app precisa ser aberto dentro do Claude (no app ou em claude.ai).' };
+    var mods = lista(aula.d.modulos).map(function (m, i) { var pm = lista(aula.d.plano_modulos)[i] || {}; return { titulo: m.titulo, dia: pm.dia }; });
+    var r = await s.json(contexto(aula.d) + pedidoProva(mods), { modelTier: 'complex' });
+    var prova = { questoes: lista(r.questoes).slice(0, 10) };
+    if (!prova.questoes.length) throw { message: 'O professor não devolveu as questões. Tente de novo.' };
+    await Banco.gravar('prova-' + aula.id, prova);
+    aula.d.prova = prova;
+    var m = Banco.meta(aula.id);
+    if (m) { m.atualizada = Date.now(); await Banco.salvarMeta(m); }
+    return prova;
+}
+function telaProva(aula) {
+    var qs = lista((aula.d.prova || {}).questoes), resp = {}, corrigida = false;
+    var mods = lista(aula.d.modulos);
+    function onde(n) {
+        var i = (+n || 0) - 1, mo = mods[i];
+        if (!mo) return '';
+        var k = aula.semana.findIndex(function (g) { return g.indexOf(i) >= 0; });
+        return (k >= 0 ? DIAS[k] + ' · ' : '') + mo.titulo;
+    }
+    return {
+        titulo: 'Prova final',
+        desenhar: function (raiz) {
+            var html = '<span class="rotulo latao">' + qs.length + ' questões sobre a semana inteira</span><h2>Prova final da semana</h2>';
+            if (!corrigida) html += '<p class="fraco">Responda todas e depois toque em <b>Corrigir</b>. A correção mostra o que você errou e qual dia revisar.</p>';
+            html += '<div class="pilha">';
+            var acertos = 0;
+            qs.forEach(function (q, i) {
+                var certa = resp[i] === q.correta;
+                if (corrigida && certa) acertos++;
+                html += '<div class="cartao" data-q="' + i + '"><p style="margin:0 0 8px"><b>' + (i + 1) + '. ' + esc(q.pergunta) + '</b></p><div class="pilha" style="gap:6px">' +
+                    lista(q.alternativas).map(function (o, k) {
+                        var cls = 'alternativa';
+                        if (corrigida && k === q.correta) cls += ' certa';
+                        else if (corrigida && resp[i] === k) cls += ' errada';
+                        else if (!corrigida && resp[i] === k) cls += ' marcada';
+                        return '<button class="' + cls + '" data-op="' + k + '"' + (corrigida ? ' disabled' : '') + '>' + 'ABCDE'[k] + ') ' + esc(o) + '</button>';
+                    }).join('') + '</div>';
+                if (corrigida) {
+                    var rev = onde(q.modulo);
+                    html += '<div class="texto" style="margin-top:8px"><span class="rotulo' + (certa ? '">Certo' : ' erro">' + (resp[i] === undefined ? 'Sem resposta' : 'Errado')) + '</span>' + md(q.explicacao) +
+                        (!certa && rev ? '<p class="fraco peq" style="margin:0">Revise: ' + esc(rev) + '</p>' : '') + '</div>';
+                }
+                html += '</div>';
+            });
+            html += !corrigida ? '<button class="botao principal largo" id="corrigir">Corrigir</button>' : '<button class="botao largo" id="refazer">Fazer de novo</button>';
+            html += '</div>';
+            if (corrigida) {
+                html = '<div class="cartao centro"><div class="nota-prova" style="font:600 40px/1.1 var(--display);color:var(--latao)">' + acertos + '/' + qs.length + '</div><p style="margin:6px 0 0">' +
+                    (acertos >= 9 ? 'Excelente! Você entendeu a semana.' : acertos >= 7 ? 'Muito bem. Revise os pontos que errou.' : acertos >= 5 ? 'Bom começo. Volte aos dias indicados e faça de novo.' : 'Vale rever a semana com calma e fazer de novo.') +
+                    '</p></div>' + html;
+            }
+            raiz.innerHTML = html;
+            ao(raiz, '[data-op]', function (n) {
+                var i = +n.closest('[data-q]').dataset.q;
+                resp[i] = +n.dataset.op;
+                n.parentElement.querySelectorAll('[data-op]').forEach(function (b) { b.classList.toggle('marcada', b === n); });
+            });
+            var c = raiz.querySelector('#corrigir');
+            if (c) c.onclick = function () {
+                var faltam = qs.length - Object.keys(resp).length;
+                if (faltam > 0 && !c.dataset.armado) { c.dataset.armado = '1'; c.textContent = 'Faltam ' + faltam + '. Toque de novo para corrigir assim'; return; }
+                corrigida = true;
+                var n = qs.filter(function (q, i) { return resp[i] === q.correta; }).length;
+                var ant = aula.p.prova || {};
+                aula.p.prova = { nota: n, de: qs.length, melhor: Math.max(ant.melhor || 0, n), vezes: (ant.vezes || 0) + 1, data: Date.now() };
+                salvarProgresso(aula.id);
+                desenhar(false); window.scrollTo(0, 0);
+            };
+            var r = raiz.querySelector('#refazer');
+            if (r) r.onclick = function () { resp = {}; corrigida = false; desenhar(false); window.scrollTo(0, 0); };
+        }
+    };
 }
 
 function htmlModulo(m, chave) {

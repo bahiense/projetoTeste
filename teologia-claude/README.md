@@ -17,6 +17,12 @@ do Claude de quem usa, sem chave de API.
 - **Texto** (.txt, .md) ou **texto colado** (sermão, artigo, capítulo).
 - **Fotos das páginas** (JPG, PNG), várias de uma vez, na ordem do nome.
 - Word e EPUB: salve como PDF antes.
+- **Várias fontes numa aula**: dá para juntar vários PDFs, arquivos de texto,
+  fotos e textos colados (cada um pode ser tirado da lista com ✕). Elas são lidas
+  uma a uma e entram no material como "## Fonte N — nome"; o professor usa todas,
+  compara (onde concordam, se completam ou divergem) e diz de qual fonte vem cada
+  ponto. Se a leitura parar no meio da 2ª fonte e a página for recarregada, ele
+  pede só esse arquivo e continua da página em que parou.
 
 Ao subir, escolhe-se **o que é** (aula, livro, apostila/artigo, sermão, estudo
 bíblico, outro) e **para quê** (dominar e debater, preparar uma pregação, ensinar,
@@ -42,6 +48,12 @@ em que parou.
 5. Módulos, teólogos (3 por vez), passagens (4 por vez, com termos originais e as
    leituras das tradições), conceitos e cronologia, debates, questões, flashcards,
    dissertativas, síntese e a parte do objetivo.
+6. **Prova final da semana**: 10 questões de múltipla escolha sobre os 5 dias.
+   Fica num cartão depois de Sexta-feira (em destaque quando os 5 dias foram
+   estudados). Responde-se tudo e toca-se em Corrigir: nota, explicação de cada
+   questão e, nas erradas, o dia e o módulo a revisar. Guarda a última e a melhor
+   nota; "Fazer de novo" recomeça. Aulas antigas criam a prova na hora; a prova vai
+   junto na cópia e funciona no app do celular.
 
 ## De onde vem cada informação
 

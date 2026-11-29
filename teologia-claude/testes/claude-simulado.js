@@ -116,6 +116,12 @@
             posicoes: [{ nome: 'Forense', quem_defende: 'Luteranos e reformados', argumentos: ['Rm 4.5'], ponto_fraco: 'Tiago 2' },
                        { nome: 'Transformadora', quem_defende: 'Católicos', argumentos: ['Tg 2.24'], ponto_fraco: 'Rm 4' }],
             posicao_do_material: 'Forense', como_debater: 'Defina os termos.' }] };
+        if (p.indexOf('PROVA FINAL DA SEMANA') >= 0) {
+            window.__provasPedidas = (window.__provasPedidas || 0) + 1;
+            return { questoes: Array.from({ length: 10 }, function (_, i) {
+                return { pergunta: 'Questão de prova ' + (i + 1) + '?', alternativas: ['Alt A', 'Alt B', 'Alt C', 'Alt D'], correta: i % 4, explicacao: 'Explicação da prova ' + (i + 1) + '.', modulo: (i % 5) + 1 };
+            }) };
+        }
         if (p.indexOf('questões de MÚLTIPLA ESCOLHA') >= 0) return {
             quiz: [{ pergunta: 'Quem escreveu as 95 teses?', alternativas: ['Calvino', 'Lutero', 'Zuínglio', 'Knox'], correta: 1, explicacao: 'Foi Lutero.' },
                    { pergunta: 'Em que ano?', alternativas: ['1517', '1521', '1530', '1545'], correta: 0, explicacao: '1517.' }],
@@ -134,7 +140,7 @@
     async function sample(input, opcoes) {
         opcoes = opcoes || {};
         var texto = typeof input === 'string' ? input : input.map(function (t) { return t.content; }).join('\n');
-        window.__pedidos.push({ fim: texto.slice(-300), fichamento: texto.indexOf('FICHAMENTO completo') >= 0, portugues: texto.indexOf('SEMPRE inteira em português') >= 0, transcricao: texto.indexOf('Transcreva cada página') >= 0, paginas: (texto.match(/As imagens são as páginas (\d+ a \d+)/) || [])[1], inicioModulo: (texto.match(/Escreva agora o MÓDULO \d+ de \d+/) || [])[0], imagens: opcoes.images ? opcoes.images.length : 0, ferramentas: opcoes.tools ? opcoes.tools.length : 0, cache: opcoes.cache, bytes: new TextEncoder().encode(texto).length });
+        window.__pedidos.push({ fim: texto.slice(-300), fichamento: texto.indexOf('FICHAMENTO completo') >= 0, portugues: texto.indexOf('SEMPRE inteira em português') >= 0, variasFontes: texto.indexOf('Use TODAS as fontes') >= 0, cabecalhosFonte: (texto.match(/## Fonte \d+ — /g) || []).length, transcricao: texto.indexOf('Transcreva cada página') >= 0, paginas: (texto.match(/As imagens são as páginas (\d+ a \d+)/) || [])[1], inicioModulo: (texto.match(/Escreva agora o MÓDULO \d+ de \d+/) || [])[0], imagens: opcoes.images ? opcoes.images.length : 0, ferramentas: opcoes.tools ? opcoes.tools.length : 0, cache: opcoes.cache, bytes: new TextEncoder().encode(texto).length });
         if (new TextEncoder().encode(texto).length > 262144) throw { code: 'prompt_too_large', message: 'grande demais' };
         if (opcoes.tools && 'cache' in opcoes) throw { code: 'invalid_request', message: 'cache com tools' };
         await espera(10);
