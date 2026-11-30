@@ -21,6 +21,8 @@
     var $tela = document.getElementById('tela');
     var $titulo = document.getElementById('titulo');
     var $voltar = document.getElementById('voltar');
+    var $ouvir = document.getElementById('ouvir');
+    $ouvir.onclick = function () { var t = pilha[pilha.length - 1]; Leitor.lerElemento(t.titulo || 'Esta tela', $tela); };
     var $abas = document.getElementById('abas');
 
     /* ---------- guardar no aparelho ---------- */
@@ -73,6 +75,7 @@
         var t = pilha[pilha.length - 1];
         $titulo.textContent = t.titulo || 'Ciência Política';
         $voltar.hidden = pilha.length < 2;
+        $ouvir.hidden = pilha.length < 2;
         if (t.abas) {
             $abas.hidden = false;
             $abas.innerHTML = t.abas.map(function (a) {
@@ -474,7 +477,8 @@
                 var html = '<span class="rotulo ouro">Dia ' + (pos + 1) + ' de ' + dias.length + '</span>' +
                     '<h2>' + DIAS[k] + '</h2>' +
                     '<div class="barra"><i style="width:' + (g.length ? 100 * lidosDia / g.length : 0) + '%"></i></div>' +
-                    '<p class="fraco peq">' + lidosDia + ' de ' + g.length + ' módulos estudados hoje</p>';
+                    '<p class="fraco peq">' + lidosDia + ' de ' + g.length + ' módulos estudados hoje</p>' +
+                    '<button class="botao largo" id="ouvirDia">🔊 Ouvir o dia inteiro</button><p></p>';
                 g.forEach(function (i, j) {
                     var m = mods[i];
                     html += '<div class="cartao toque modulo-item' + (p.lidos[i] ? ' lido' : '') + '" data-mod="' + i + '">' +
@@ -488,6 +492,14 @@
                     (prox !== undefined ? '<button class="botao" id="prox">' + DIAS[prox].split('-')[0] + ' ›</button>' : '') + '</div>';
                 raiz.innerHTML = html;
                 ao(raiz, '[data-mod]', function (n) { ir(telaModulo(aula, +n.dataset.mod)); });
+                raiz.querySelector('#ouvirDia').onclick = function () {
+                    Leitor.lerTexto(DIAS[k], g.map(function (i, j) {
+                        var m = lista(aula.d.modulos)[i];
+                        return '## Módulo ' + (j + 1) + '. ' + m.titulo + '\n\n' + (m.em_uma_frase || '') + '\n\n' + (m.explicacao || '') +
+                            (m.exemplo ? '\n\nExemplo.\n\n' + m.exemplo : '') + (m.por_que_importa ? '\n\nPor que importa.\n\n' + m.por_que_importa : '') +
+                            (m.cuidado ? '\n\nCuidado.\n\n' + m.cuidado : '');
+                    }).join('\n\n'));
+                };
                 var a = raiz.querySelector('#ant'), b = raiz.querySelector('#prox');
                 if (a) a.onclick = function () { trocar(telaDia(aula, ant)); };
                 if (b) b.onclick = function () { trocar(telaDia(aula, prox)); };

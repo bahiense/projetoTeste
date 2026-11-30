@@ -26,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var ponte: Ponte
     private lateinit var atualizador: Atualizador
     lateinit var copias: Copias
+    private var voz: Voz? = null
     private var paginaPronta = false
     private var recebido: Uri? = null
 
@@ -76,6 +77,9 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(atualizador, "PoliticaAtualizar")
         copias = Copias(this, web)
         web.addJavascriptInterface(copias, "PoliticaCopias")
+        val leitorDeVoz = Voz(this, web)
+        voz = leitorDeVoz
+        web.addJavascriptInterface(leitorDeVoz, "AppVoz")
         setContentView(web)
         recebido = arquivoDoIntent(intent)
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
@@ -192,6 +196,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         ponte.encerrar()
         atualizador.encerrar()
+        voz?.soltar()
         web.destroy()
         super.onDestroy()
     }
