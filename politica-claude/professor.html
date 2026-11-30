@@ -275,16 +275,51 @@ var Banco = {
     ler: async function (chave) {
         if (this.col) {
             var d = await comPrazo(this.col.doc(chave).get(), 15000);
+            if (!d.exists) return null;
             // o banco entrega o documento congelado; a página precisa de uma cópia que possa mudar
-            return d.exists ? JSON.parse(JSON.stringify(d.data())) : null;
+            var v = JSON.parse(JSON.stringify(d.data()));
+            if (v && v.__pedacos) {
+                // registro grande, guardado em pedaços: junta de volta
+                var txt = '';
+                for (var i = 0; i < v.__pedacos; i++) {
+                    var pd = await comPrazo(this.col.doc(chave + '~' + i).get(), 15000);
+                    if (!pd.exists) return null;
+                    txt += pd.data().s;
+                }
+                return JSON.parse(txt);
+            }
+            return v;
         }
         return lerLocal('pol:' + chave);
     },
+    /* Cada registro do banco tem um limite de tamanho (~256 KB). O que passar
+       de ~90 mil caracteres é guardado em pedaços e juntado de volta ao ler. */
     gravar: async function (chave, valor) {
-        if (this.col) return this.col.doc(chave).set(JSON.parse(JSON.stringify(valor)));
-        gravarLocal('pol:' + chave, valor);
+        if (!this.col) { gravarLocal('pol:' + chave, valor); return; }
+        var limpo = JSON.parse(JSON.stringify(valor));
+        var txt = JSON.stringify(limpo), TAM = 90000;
+        if (txt.length <= TAM) {
+            await this.col.doc(chave).set(limpo);
+        } else {
+            var n = Math.ceil(txt.length / TAM);
+            for (var i = 0; i < n; i++) await this.col.doc(chave + '~' + i).set({ s: txt.slice(i * TAM, (i + 1) * TAM), pedaco: i, de: chave });
+            var cab = { __pedacos: n };
+            if (limpo && limpo.tipo) cab.tipo = limpo.tipo;
+            if (limpo && limpo.aula) cab.aula = limpo.aula;
+            await this.col.doc(chave).set(cab);
+        }
     },
     apagar: async function (chave) {
+        if (this.col) {
+            try {
+                var d = await this.col.doc(chave).get();
+                var v = d.exists ? d.data() : null;
+                if (v && v.__pedacos) for (var i = 0; i < v.__pedacos; i++) { try { await this.col.doc(chave + '~' + i).delete(); } catch (e) {} }
+            } catch (e) {}
+        }
+        return this._apagar(chave);
+    },
+    _apagar: async function (chave) {
         if (this.col) { try { await this.col.doc(chave).delete(); } catch (e) {} return; }
         try { localStorage.removeItem('pol:' + chave); } catch (e) {}
     },
@@ -560,6 +595,7 @@ async function lerFontes(id, m, s, andar) {
         return '## Fonte ' + (k + 1) + ' — ' + (f.tipo === 'assunto' ? 'material-base sobre: ' + f.assunto : f.nome) + '\n\n' + t.fontes[k].partes.join('\n\n');
     });
     t.completo = true;
+    t.fontes = t.fontes.map(function () { return { completo: true }; });   // o texto já está em t.partes
     await salvar();
     return t;
 }
@@ -650,6 +686,42 @@ function telaProva(aula) {
     };
 }
 
+/* =========================================================
+   Material grande (vários PDFs, um livro): mandar tudo em cada
+   pedido passaria do limite. Então o professor faz antes um
+   fichamento detalhado de cada parte, e a aula é escrita a partir
+   dele. Cada parte do fichamento é guardada assim que fica pronta.
+   ========================================================= */
+var LIMITE_MATERIAL = 140000;   // caracteres; acima disso, fichamento
+async function materialParaAula(id, transc, s, andar) {
+    var inteiro = lista(transc.partes).join('\n\n');
+    if (inteiro.length <= LIMITE_MATERIAL) return inteiro;
+    var f = (await Banco.ler('fich-' + id)) || { partes: [] };
+    if (f.completo) return f.partes.join('\n\n');
+    // corta em pedaços de ~60 mil caracteres, sempre num fim de parágrafo
+    var pedacos = [], resto = inteiro, TAM = 60000;
+    while (resto.length > TAM) {
+        var corte = resto.lastIndexOf('\n\n', TAM);
+        if (corte < TAM / 2) corte = TAM;
+        pedacos.push(resto.slice(0, corte)); resto = resto.slice(corte);
+    }
+    if (resto.trim()) pedacos.push(resto);
+    for (var i = f.partes.length; i < pedacos.length; i++) {
+        andar('Material grande: fichando a parte ' + (i + 1) + ' de ' + pedacos.length + '…');
+        var r = await s(PROFESSOR + PERFIL + '\n\n<trecho_do_material parte="' + (i + 1) + ' de ' + pedacos.length + '">\n' + pedacos[i] + '\n</trecho_do_material>\n\n' +
+            'Este trecho faz parte de um material grande, que depois vai virar uma aula. Faça um FICHAMENTO detalhado e fiel dele, em português do Brasil, em Markdown, ' +
+            'de 2500 a 4500 palavras, na ordem do trecho, com títulos "### …" para cada seção. Preserve TUDO o que importa: cada conceito e definição, cada autor e obra citados, ' +
+            'os argumentos e como se encadeiam, os dados, números, datas e exemplos, as citações importantes (literais e curtas), as tabelas e gráficos (com os valores). ' +
+            'Mantenha os cabeçalhos "## Fonte N" que aparecerem. Não acrescente nada que não esteja no trecho e não comente: só fiche.',
+            { modelTier: 'complex' });
+        f.partes.push('<!-- parte ' + (i + 1) + ' de ' + pedacos.length + ' do fichamento -->\n' + r.text);
+        await Banco.gravar('fich-' + id, f);
+    }
+    f.completo = true;
+    await Banco.gravar('fich-' + id, f);
+    return f.partes.join('\n\n');
+}
+
 var ETAPAS_SIMPLES = ['Ler os slides', 'Escrever a aula para leigos'];
 
 var ETAPAS = ['Ler os slides', 'Planejar a semana', 'Escrever os módulos', 'Autores', 'Conceitos e cronologia', 'Debates', 'Exercícios', 'Revisão final'];
@@ -699,7 +771,7 @@ async function preparar(id, arquivo) {
             transc.completo = true;
             await Banco.gravar('t-' + id, transc);
         }
-        var material = transc.partes.join('\n\n');
+        var material = await materialParaAula(id, transc, s, function (t) { andar(0, t); });
 
         if (m.estilo === 'simples') {
             await escreverSimples(id, s, material, function (t) { andar(1, t); });
@@ -850,7 +922,8 @@ async function lerAula(id) {
     var extras = await Promise.all(['conc', 'deb', 'quiz', 'rev'].map(function (c) { return Banco.ler(c + '-' + id); }));
     extras.forEach(function (x) { if (x) Object.assign(d, x); });
     var t = await Banco.ler('t-' + id);
-    d.material = t ? lista(t.partes).join('\n\n') : '';
+    var fich = await Banco.ler('fich-' + id);
+    d.material = fich && fich.completo ? fich.partes.join('\n\n') : t ? lista(t.partes).join('\n\n') : '';
     d.aplicacao = await Banco.ler('apl-' + id);
     d.prova = await Banco.ler('prova-' + id);
     return d;
@@ -1306,7 +1379,7 @@ function telaMenuLicao(id) {
 
 async function apagarConteudo(id, tudo) {
     var plano = await Banco.ler('a-' + id);
-    var chaves = ['t-', 'a-', 'aut-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'prova-'].map(function (c) { return c + id; });
+    var chaves = ['t-', 'a-', 'aut-', 'conc-', 'deb-', 'quiz-', 'rev-', 'apl-', 'prova-', 'fich-'].map(function (c) { return c + id; });
     for (var i = 0; i < ((plano && plano.n_modulos) || 0); i++) chaves.push('mod-' + id + '-' + i);
     if (tudo) chaves.push('m-' + id, 'p-' + id);
     await Promise.all(chaves.map(function (k) { return Banco.apagar(k); }));
