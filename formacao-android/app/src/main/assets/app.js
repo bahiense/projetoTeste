@@ -147,10 +147,9 @@
                         '<p class="peq">Prepare a lição da semana no Claude, toque em <b>Levar para o app</b> e ela aparece aqui, ' +
                         'para estudar quando quiser, mesmo sem internet.</p></div>';
                 }
-                lista.forEach(function (m) {
-                    html += cartaoLicao(m);
-                });
+                html += listaAgrupada(lista);
                 raiz.innerHTML = html;
+                ao(raiz, '[data-grupo]', function (n) { ir(telaGrupo(n.dataset.grupo)); });
                 var nova = raiz.querySelector('#nova');
                 if (nova) nova.onclick = function () { N.escolherPdf(); };
                 var imp = raiz.querySelector('#importarAula');
@@ -159,6 +158,60 @@
                 if (buscar) buscar.onclick = function () { buscar.disabled = true; buscar.textContent = 'Procurando…'; COP.importarDaPasta(); };
                 ao(raiz, '[data-abrir]', function (n) { abrirAula(n.dataset.abrir); });
                 ao(raiz, '[data-gerar]', function (n, ev) { ev.stopPropagation(); confirmarGerar(n.dataset.gerar); });
+                ao(raiz, '[data-menu]', function (n, ev) { ev.stopPropagation(); ir(telaMenuLicao(n.dataset.menu)); });
+            }
+        };
+    }
+
+    /* Tipo de material e grupo, vindos do Claude: os capítulos de um livro juntos, as aulas de um curso juntas. */
+    var TIPOS = [
+        ['livro', '📖', 'Livro', 'Capítulo', 'capítulos'], ['curso', '🎓', 'Curso', 'Aula', 'aulas'],
+        ['jornal', '📰', 'Matéria jornalística', 'Matéria', 'matérias'], ['video', '🎬', 'Vídeo', 'Vídeo', 'vídeos'],
+        ['podcast', '🎧', 'Podcast', 'Episódio', 'episódios'], ['artigo', '📄', 'Artigo acadêmico ou ensaio', 'Artigo', 'artigos'],
+        ['documento', '📜', 'Documento', 'Documento', 'documentos'], ['assunto', '💭', 'Assunto', 'Lição', 'lições'],
+        ['outro', '🗂️', 'Outros', 'Parte', 'partes']
+    ];
+    function tipoDe(id) { return TIPOS.filter(function (t) { return t[0] === id; })[0] || TIPOS[TIPOS.length - 1]; }
+    function grupoId(m) { return m.grupo && m.grupo.id ? m.grupo.id : ''; }
+    function ordenarParte(a, b) { return ((a.ordem || 1e9) - (b.ordem || 1e9)) || ((a.criada || 0) - (b.criada || 0)); }
+
+    function listaAgrupada(lista) {
+        var html = '', vistos = {};
+        lista.filter(function (m) { return m.estado !== 'pronta'; }).forEach(function (m) { html += cartaoLicao(m); });
+        var prontas = lista.filter(function (m) { return m.estado === 'pronta'; });
+        TIPOS.forEach(function (t) {
+            var doTipo = prontas.filter(function (m) { return tipoDe(m.grupo && m.grupo.tipoMaterial ? m.grupo.tipoMaterial : m.tipoMaterial)[0] === t[0]; });
+            if (!doTipo.length) return;
+            var corpo = '';
+            doTipo.forEach(function (m) {
+                var g = grupoId(m);
+                if (!g) { corpo += cartaoLicao(m); return; }
+                if (vistos[g]) return;
+                vistos[g] = 1;
+                var membros = prontas.filter(function (x) { return grupoId(x) === g; });
+                corpo += '<div class="cartao toque" data-grupo="' + esc(g) + '" style="border-left:4px solid var(--ouro)">' +
+                    '<div style="display:flex;gap:8px;align-items:center"><div style="flex:1"><span class="rotulo">' + t[1] + ' ' + esc(t[2]) + '</span>' +
+                    '<h3 style="margin:0">' + esc(m.grupo.titulo || 'Grupo') + '</h3>' + (m.grupo.autor ? '<div class="fraco peq">' + esc(m.grupo.autor) + '</div>' : '') +
+                    '<div class="fraco peq">' + membros.length + ' ' + (membros.length === 1 ? t[3].toLowerCase() : t[4]) + '</div></div><span style="font-size:24px" class="fraco">›</span></div></div>';
+            });
+            html += '<h3 class="fraco" style="margin:18px 0 6px;font-size:15px">' + t[1] + ' ' + esc(t[2]) + '</h3>' + corpo;
+        });
+        return html;
+    }
+
+    function telaGrupo(gid) {
+        var lista = JSON.parse(N.listar()).filter(function (m) { return grupoId(m) === gid && m.estado === 'pronta'; }).sort(ordenarParte);
+        var g = lista.length ? lista[0].grupo : { titulo: 'Grupo' };
+        return {
+            titulo: g.titulo,
+            desenhar: function (raiz) {
+                var membros = JSON.parse(N.listar()).filter(function (m) { return grupoId(m) === gid && m.estado === 'pronta'; }).sort(ordenarParte);
+                var t = tipoDe(g.tipoMaterial);
+                raiz.innerHTML = '<div class="cartao"><span class="rotulo">' + t[1] + ' ' + esc(t[2]) + '</span><h2 style="margin:2px 0">' + esc(g.titulo) + '</h2>' +
+                    (g.autor ? '<div class="fraco">' + esc(g.autor) + '</div>' : '') + '</div><p></p>' +
+                    membros.map(function (m) { return cartaoLicao(m); }).join('') +
+                    '<p class="fraco peq">Os próximos ' + t[4] + ' são preparados no Formação do Pensador, dentro do Claude, e chegam aqui pelo arquivo de cópia.</p>';
+                ao(raiz, '[data-abrir]', function (n) { abrirAula(n.dataset.abrir); });
                 ao(raiz, '[data-menu]', function (n, ev) { ev.stopPropagation(); ir(telaMenuLicao(n.dataset.menu)); });
             }
         };
@@ -190,6 +243,7 @@
         }
         return '<div class="cartao licao' + (estado === 'pronta' ? ' toque" data-abrir="' + id : '') + '">' +
             '<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">' +
+            (grupoId(m) ? '<span class="rotulo">' + esc(m.parte || tipoDe(m.tipoMaterial)[3] + (m.ordem ? ' ' + m.ordem : '')) + '</span>' : '') +
             '<h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
             '<div class="fraco peq">' + esc(data) + ' · ' + esc(m.nome) + '</div></div>' +
             '<button class="icone" data-menu="' + id + '" aria-label="Opções">⋮</button></div>' +
