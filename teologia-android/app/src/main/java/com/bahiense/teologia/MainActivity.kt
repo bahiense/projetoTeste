@@ -22,6 +22,7 @@ class MainActivity : Activity() {
 
     private lateinit var web: WebView
     private lateinit var atualizador: Atualizador
+    private var voz: Voz? = null
     lateinit var nativo: Nativo
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +64,10 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(nativo, "TeologiaNativo")
         atualizador = Atualizador(this, web)
         web.addJavascriptInterface(atualizador, "TeologiaAtualizar")
+        // leitura em voz alta: o WebView não tem speechSynthesis; a página usa a voz do Android por esta ponte
+        val leitorDeVoz = Voz(this, web)
+        voz = leitorDeVoz
+        web.addJavascriptInterface(leitorDeVoz, "AppVoz")
         setContentView(web)
         arquivoDoIntent(intent)?.let { nativo.arquivoChegou(it) }
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
@@ -112,6 +117,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         atualizador.encerrar()
+        voz?.soltar()
         web.destroy()
         super.onDestroy()
     }

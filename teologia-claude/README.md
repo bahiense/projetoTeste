@@ -55,6 +55,23 @@ em que parou.
    nota; "Fazer de novo" recomeça. Aulas antigas criam a prova na hora; a prova vai
    junto na cópia e funciona no app do celular.
 
+## Ouvir as aulas em voz alta
+
+O 🔊 no topo (em qualquer tela de dentro da aula) lê todo o texto da tela; no dia
+da semana, **Ouvir o dia inteiro** lê todos os módulos do dia, com complemento,
+pesquisa, ilustração e cuidados. A barra embaixo tem pausar/continuar, trecho
+anterior e seguinte, parar, voz (**Fem.**/**Masc.** e a lista de vozes) e
+velocidade de 0,75x a 2x. O motor depende de onde a página está aberta:
+
+- no app do celular: a voz do próprio Android (sem internet), em português, de
+  homem ou de mulher (`Voz.kt`, ponte `AppVoz`);
+- dentro do Claude: as vozes do Claude (capability `tts`, até 1,5x; não separa
+  masculina e feminina, e não existe nos apps de celular do Claude);
+- num navegador comum: as vozes do navegador.
+
+O leitor é o mesmo `leitor.js` dos apps de Política e Formação, colado numa
+`<script>` própria no começo da página.
+
 ## De onde vem cada informação
 
 A tela separa sempre: **do material** (o que o seu material diz, explicado),

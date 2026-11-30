@@ -355,6 +355,33 @@ await esperarTexto(p, 'Criar e fazer a prova final');
 await p.click('#prova');
 await esperarTexto(p, 'Questão de prova 1?');
 confere((await p.evaluate(() => window.__provasPedidas)) === 1, 'aula antiga: a prova é criada na hora e aberta');
+// ouvir em voz alta (voz do Claude, simulada)
+await p.click('#voltar');
+confere(await p.isVisible('#ouvir'), 'o 🔊 aparece no topo dentro da aula');
+await p.click('[data-dia="0"]');
+await p.evaluate(() => { window.__ttsDemora = 250; });
+await p.click('#ouvirDia');
+await p.waitForFunction(() => (window.__falas || []).length >= 3);
+let falas = await p.evaluate(() => window.__falas);
+confere(/Justificação|Módulo|Parte|\./.test(falas[0][0]) && await p.isVisible('#leitor'), '"Ouvir o dia inteiro" lê frase por frase, com a barra do leitor: ' + falas[0][0].slice(0, 60));
+await p.selectOption('#lt-vel', '1.25');
+const nFalas = await p.evaluate(() => window.__falas.length);
+await p.waitForFunction(n => window.__falas.length > n + 1, nFalas);
+falas = await p.evaluate(() => window.__falas);
+confere(falas[falas.length - 1][1] === 1.25, 'trocar a velocidade vale para as frases seguintes (1,25x)');
+await p.click('#lt-tocar');
+const parada = await p.evaluate(() => window.__falas.length);
+await p.waitForTimeout(300);
+confere((await p.evaluate(() => window.__falas.length)) <= parada + 1 && (await p.textContent('#lt-tocar')) === '▶', 'pausar para a leitura');
+await p.click('#lt-tocar');
+await p.waitForFunction(n => window.__falas.length > n + 1, parada);
+confere(true, 'continuar retoma a leitura');
+await semVazar(p, 'o dia com a barra do leitor');
+await p.screenshot({ path: path.join(capturas, 'shot-teologia-ouvir.png') });
+await p.click('#lt-parar');
+confere(!(await p.isVisible('#leitor')), 'parar fecha a barra');
+await p.click('#voltar'); await p.click('#voltar');
+confere(!(await p.isVisible('#ouvir')), 'na tela inicial o 🔊 não aparece');
 confere(p.erros.length === 0, 'sem erros de JavaScript: ' + p.erros.join(' | '));
 await p.close();
 await ctx5.close();
@@ -373,6 +400,15 @@ const nativo = `(function(){
     copiaAutomatica: function(j){ window.__copiasNativas.push(j.length); },
     salvarCopia: function(j){ window.__copiasNativas.push(j.length); setTimeout(function(){ window.__copia({ok:true, texto:'Cópia salva em Downloads.'}); }, 10); },
     enviarCopia: function(){}, ultimaCopia: function(){ return 0; }, pronto: function(){ window.__pronto = true; }
+  };
+  // a ponte de voz do Android (Voz.kt): nomes reais das vozes do Google
+  window.__falasApp = []; var vozApp = '';
+  window.AppVoz = {
+    existe: function(){ return true; }, pronta: function(){ return true; },
+    vozes: function(){ return JSON.stringify([{id:'pt-br-x-afs#female_1-local', nome:'pt-br-x-afs#female_1-local', idioma:'pt-BR', rede:false},{id:'pt-br-x-ptd#male_1-local', nome:'pt-br-x-ptd#male_1-local', idioma:'pt-BR', rede:false}]); },
+    escolherVoz: function(n){ vozApp = n; return true; },
+    falar: function(t, id, v){ window.__falasApp.push([t, v, vozApp]); setTimeout(function(){ window.__vozFim(id, 'fim'); }, 250); return true; },
+    parar: function(){ return true; }
   };
 })();`;
 const ctxA = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -413,6 +449,22 @@ for (let i = 0; i < 10; i++) await a.click('[data-q="' + i + '"] [data-op="' + (
 await a.click('#corrigir');
 await esperarTexto(a, 'Fazer de novo');
 confere((await a.textContent('.nota-prova')) === '10/10', 'no app, a prova final funciona offline (10/10)');
+await a.click('#voltar');
+await a.click('[data-dia="0"]');
+await a.click('#ouvirDia');
+await a.waitForFunction(() => window.__falasApp.length >= 2);
+await a.click('#lt-m');
+await a.selectOption('#lt-vel', '1.75');
+let nApp = await a.evaluate(() => window.__falasApp.length);
+await a.waitForFunction(n => window.__falasApp.length > n + 1, nApp);
+let ultimaApp = await a.evaluate(() => window.__falasApp[window.__falasApp.length - 1]);
+confere(ultimaApp[2] === 'pt-br-x-ptd#male_1-local' && ultimaApp[1] === 1.75, 'no app, voz masculina do Android a 1,75x: ' + ultimaApp.join(' | ').slice(0, 120));
+await a.click('#lt-f');
+nApp = await a.evaluate(() => window.__falasApp.length);
+await a.waitForFunction(n => window.__falasApp.length > n + 1, nApp);
+ultimaApp = await a.evaluate(() => window.__falasApp[window.__falasApp.length - 1]);
+confere(ultimaApp[2] === 'pt-br-x-afs#female_1-local', 'no app, "Fem." troca para a voz feminina (e "female" não é tomada por masculina)');
+await a.click('#lt-parar');
 await a.click('#voltar'); await a.click('#voltar');
 await a.screenshot({ path: path.join(capturas, 'shot-teologia-app.png'), fullPage: true });
 // uma aula antiga, de antes dos 5 dias: 11 módulos têm de aparecer como 5 dias

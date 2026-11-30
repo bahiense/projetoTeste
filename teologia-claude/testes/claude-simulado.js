@@ -190,7 +190,12 @@
         db: { collection: colecao },
         user: { id: async function () { return 'u_teste'; }, isOwner: function () { return true; } },
         downloads: { save: async function (a) { window.__baixado = a; return { status: 'saved' }; } },
-        mcp: mcp
+        mcp: mcp,
+        // a voz do Claude: registra cada frase falada
+        tts: {
+            speak: function (texto, op) { window.__falas = window.__falas || []; window.__falas.push([texto, op && op.rate, op && op.voice]); return new Promise(function (ok) { setTimeout(ok, window.__ttsDemora || 30); }); },
+            stop: function () { window.__paradas = (window.__paradas || 0) + 1; }
+        }
     };
     window.claude = { use: function (n) { return Promise.resolve(caps[n] || null); } };
 })();

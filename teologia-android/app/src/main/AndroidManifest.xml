@@ -6,6 +6,13 @@
     <!-- Botão "Procurar atualização": abre o instalador com o APK novo. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Android 11+: sem isto o app não enxerga o motor de voz (leitura em voz alta das aulas). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:hardwareAccelerated="true"
