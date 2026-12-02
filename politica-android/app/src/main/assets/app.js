@@ -215,7 +215,9 @@
         });
         return out;
     }
-    function rotuloParteApp(m) { return m.parte || tipoDe(m.tipoMaterial)[3] + (m.ordem ? ' ' + m.ordem : ''); }
+    /* Só o nome dado pela pessoa; a numeração automática ("Aula 3") não aparece: o título já diz. */
+    function parteManual(p) { p = p || ''; return /^(Capítulo|Aula|Matéria|Vídeo|Episódio|Artigo|Documento|Lição|Parte) \d+$/.test(p) ? '' : p; }
+    function rotuloParteApp(m) { return parteManual(m.parte); }
     function gravarOrg(m) {
         N.organizar(m.id, JSON.stringify({ tipoMaterial: m.tipoMaterial || '', parte: m.parte || '', ordem: m.ordem || 0, grupo: m.grupo || null }));
     }
@@ -223,9 +225,7 @@
     function renumerar(lista, tipo, trocarPalavra) {
         var t = tipoDe(tipo), palavras = TIPOS.map(function (x) { return x[3]; });
         lista.forEach(function (m, i) {
-            var n = i + 1, p = m.parte || '', mm = p.match(/^(\S+) (\d+)(.*)$/);
-            if (!p) p = t[3] + ' ' + n;
-            else if (mm && palavras.indexOf(mm[1]) >= 0) p = (trocarPalavra ? t[3] : mm[1]) + ' ' + n + mm[3];
+            var n = i + 1, p = parteManual(m.parte);
             m.ordem = n; m.parte = p; m.tipoMaterial = tipo;
             gravarOrg(m);
         });
@@ -310,7 +310,7 @@
                     'Marque as lições que andam juntas (os capítulos de um livro, as aulas de um curso…) e escolha o grupo. Dá para mudar sempre que quiser.') + '</p>' +
                     '<div class="pilha" style="gap:6px">' + lista.map(function (m) {
                         return '<label class="alternativa" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-marca="' + esc(m.id) + '" style="margin-top:4px">' +
-                            '<span><b>' + esc(m.titulo) + '</b><br><span class="fraco peq">' + (grupoId(m) ? esc(rotuloParteApp(m) + ' · ' + m.grupo.titulo) : tipoDe(m.tipoMaterial)[1] + ' avulsa') + '</span></span></label>';
+                            '<span><b>' + esc(m.titulo) + '</b><br><span class="fraco peq">' + (grupoId(m) ? esc([rotuloParteApp(m), m.grupo.titulo].filter(Boolean).join(' · ')) : tipoDe(m.tipoMaterial)[1] + ' avulsa') + '</span></span></label>';
                     }).join('') + '</div>' +
                     '<div id="acoes" hidden style="position:sticky;bottom:0;background:var(--fundo);padding:10px 0;border-top:1px solid var(--linha);margin-top:12px">' +
                     '<div class="peq" id="quantas"></div><div class="botoes">' +
@@ -351,7 +351,7 @@
                     TIPOS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === t[0] ? ' selected' : '') + '>' + x[1] + ' ' + esc(x[2]) + '</option>'; }).join('') + '</select><p></p>' +
                     (ms.length > 1 ? '<span class="rotulo">Ordem</span>' + ms.map(function (m, k) {
                         return '<div style="display:flex;gap:6px;align-items:center;border:1px solid var(--linha);border-radius:10px;padding:4px 4px 4px 10px;margin-bottom:6px">' +
-                            '<span class="peq" style="flex:1;min-width:0"><b>' + esc(rotuloParteApp(m)) + '</b> · ' + esc(m.titulo) + '</span>' +
+                            '<span class="peq" style="flex:1;min-width:0"><b>' + (k + 1) + '.</b> ' + esc(m.titulo) + '</span>' +
                             '<button class="icone" data-subir="' + k + '"' + (k ? '' : ' disabled style="opacity:.3"') + '>↑</button>' +
                             '<button class="icone" data-descer="' + k + '"' + (k < ms.length - 1 ? '' : ' disabled style="opacity:.3"') + '>↓</button>' +
                             '<button class="icone" data-tirar="' + esc(m.id) + '">×</button></div>';
@@ -420,7 +420,7 @@
         }
         return '<div class="cartao licao' + (estado === 'pronta' ? ' toque" data-abrir="' + id : '') + '">' +
             '<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">' +
-            (grupoId(m) ? '<span class="rotulo">' + esc(m.parte || tipoDe(m.tipoMaterial)[3] + (m.ordem ? ' ' + m.ordem : '')) + '</span>' : '') +
+            (grupoId(m) && rotuloParteApp(m) ? '<span class="rotulo">' + esc(rotuloParteApp(m)) + '</span>' : '') +
             '<h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
             '<div class="fraco peq">' + esc(data) + ' · ' + esc(m.nome) + '</div></div>' +
             '<button class="icone" data-menu="' + id + '" aria-label="Opções">⋮</button></div>' +
@@ -445,7 +445,7 @@
                     '<input type="text" id="nome" value="' + esc(m.titulo) + '">' +
                     '<div class="botoes"><button class="botao" id="renomear">Salvar nome</button></div></div>' +
                     (m.estado === 'pronta' ? '<div class="cartao"><span class="rotulo">Tipo e grupo</span><p class="peq" style="margin:0 0 8px">' + tipoDe(m.tipoMaterial)[1] + ' ' + esc(tipoDe(m.tipoMaterial)[2]) +
-                        (grupoId(m) ? ' · ' + esc(rotuloParteApp(m)) + ' de “' + esc(m.grupo.titulo) + '”' : ' · avulsa') + '</p>' +
+                        (grupoId(m) ? ' · ' + esc(rotuloParteApp(m) || 'nº ' + (m.ordem || '?')) + ' de “' + esc(m.grupo.titulo) + '”' : ' · avulsa') + '</p>' +
                         '<button class="botao" id="organizar">Mudar tipo ou grupo</button></div>' : '') +
                     '<button class="botao largo" id="pdf">Abrir o PDF original</button><p></p>' +
                     (m.estado === 'pronta' ? '<button class="botao largo" id="refazer">Preparar a aula de novo</button>' +
