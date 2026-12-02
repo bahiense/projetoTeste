@@ -55,6 +55,32 @@ em que parou.
    nota; "Fazer de novo" recomeça. Aulas antigas criam a prova na hora; a prova vai
    junto na cópia e funciona no app do celular.
 
+## Tipos de material e grupos
+
+"＋ Novo estudo" pergunta primeiro **o que é**: livro, curso ou aula (slides,
+apostila), sermão, estudo bíblico, artigo/ensaio/apostila, documento (confissão,
+credo, encíclica…), matéria jornalística, vídeo, podcast (pela transcrição) ou
+outro. Cada tipo tem um guia próprio no pedido ao professor. Depois pergunta se é
+parte de um **grupo** (os capítulos de um livro, as aulas de um curso, uma série
+de sermões…): um grupo que já existe, um novo (nome, autor, descrição) ou avulsa,
+e a posição no grupo. Cada parte nova recebe o resumo das partes anteriores do
+mesmo grupo, para o professor ligar uma à outra sem repetir.
+
+- O início separa as aulas por tipo, com filtros; o cartão do grupo abre a tela
+  do grupo: as partes em ordem, "＋ Próximo capítulo" (ou aula, sermão…), e
+  "Editar": nome, autor, descrição, tipo, ordem (↑ ↓), tirar (×) e desfazer o
+  grupo (as aulas ficam avulsas). "Trazer para cá aulas que já estão prontas".
+- **🗂️ Organizar em grupos**: marcar várias aulas prontas e pô-las num grupo,
+  mudar o tipo ou deixá-las avulsas. No menu ⋮ de cada aula: "Mudar tipo ou grupo".
+- Sem numeração automática ("Capítulo 2"): o nome vai no título da aula; a
+  posição serve só para a ordem.
+- As aulas de antes ganham o tipo pelo "gênero" que tinham (aula → curso, livro,
+  apostila → artigo, sermão, estudo bíblico).
+- Os grupos ficam num documento só (`grupos`) no banco; a cópia leva o tipo, o
+  grupo e a ordem de cada aula, e restaurar recria o grupo. No app do celular dá
+  para organizar também (reordenar, mudar tipo, trazer, desfazer); aula nova se
+  prepara no Claude.
+
 ## Ouvir as aulas em voz alta
 
 O 🔊 no topo (em qualquer tela de dentro da aula) lê todo o texto da tela; no dia

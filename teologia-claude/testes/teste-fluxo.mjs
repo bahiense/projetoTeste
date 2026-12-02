@@ -59,6 +59,15 @@ async function esperarProntas(p, n) {
     catch (e) { console.log('--- esperava ' + n + ' aula(s) pronta(s):\n' + (await p.innerText('body')).slice(0, 1500)); throw e; }
 }
 
+// "Novo estudo": o tipo de material, depois "avulsa" (sem grupo), e chega à tela das fontes
+async function novoEstudo(p, tipo) {
+    await p.click('#nova');
+    await p.click('[data-mat="' + tipo + '"]');
+    await p.check('input[name=grupo][value=avulsa]');
+    await p.click('#seguir');
+    await p.waitForSelector('#preparar');
+}
+
 async function semVazar(p, onde) {
     const w = await p.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
     confere(w[0] <= w[1], 'nada vaza para o lado em ' + onde + ' (' + w[0] + ' de ' + w[1] + ' px)');
@@ -85,8 +94,8 @@ console.log('1. PDF de aula, com pesquisa, caindo no módulo 2');
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
 let p = await novaPagina(ctx, 'window.__falhar = [{quando: "Escreva agora o MÓDULO 2", code: "rate_limited"}];');
 await p.goto('https://teste.local/');
-await esperarTexto(p, 'Novo material');
-await p.click('#nova');
+await esperarTexto(p, 'Novo estudo');
+await novoEstudo(p, 'curso');
 await esperarTexto(p, 'Pesquisa pelo conector');
 await escolher(p, '#escolher', pdfArq);
 await esperarTexto(p, 'material-teste.pdf');
@@ -191,10 +200,10 @@ console.log('2. queda durante a leitura e recarga da página');
 // e um módulo enorme (cerca de 300 KB), maior que o limite do banco: tem de ir em pedaços
 p = await novaPagina(ctx, 'window.__moduloGrande = true; if (!sessionStorage.jaFalhou) { sessionStorage.jaFalhou = 1; window.__falhar = [{quando: "páginas 4 a", code: "rate_limited"}]; }');
 await p.goto('https://teste.local/');
-await esperarTexto(p, 'Novo material');
-await p.click('#nova');
+await esperarTexto(p, 'Novo estudo');
+await novoEstudo(p, 'livro');
 await escolher(p, '#escolher', pdfArq);
-await p.click('input[name=genero][value=livro] + span');
+
 confere(!(await p.isChecked('#imagens')), 'livro desliga "ler como imagem"');
 await p.click('input[name=objetivo][value=pregacao] + span');
 await p.click('#preparar');
@@ -226,8 +235,8 @@ console.log('3. texto grande colado (fichamento) e sem conector');
 // passagens grandes (cerca de 55 KB cada): no formato antigo, a lista num documento só passava do limite do banco
 p = await novaPagina(ctx, 'window.__semConector = true; window.__passagemGrande = true;');
 await p.goto('https://teste.local/');
-await esperarTexto(p, 'Novo material');
-await p.click('#nova');
+await esperarTexto(p, 'Novo estudo');
+await novoEstudo(p, 'outro');
 await esperarTexto(p, 'adicione o conector');
 confere(!(await p.isChecked('#pesquisar')), 'sem conector, a pesquisa vem desligada e explicada');
 await p.click('text=Colar um texto');
@@ -241,6 +250,10 @@ confere(fich >= 2, 'material grande foi fichado em ' + fich + ' partes');
 confere(pedidos.every(x => x.transcricao || x.portugues), 'todo pedido que escreve a aula manda escrever em português, mesmo com material em inglês');
 confere(pedidos.filter(x => /Escreva agora o MÓDULO \d+ de 5/.test(x.inicioModulo || '')).length === 5, 'material grande também virou 5 aulas, de segunda a sexta');
 confere(Math.max(...pedidos.map(x => x.bytes)) < 262144, 'nenhum pedido passou do limite (' + Math.max(...pedidos.map(x => x.bytes)) + ' bytes)');
+const secoes3 = await p.$$eval('.secao-tipo', r => r.map(x => x.textContent));
+confere(secoes3.length === 3 && /Livro/.test(secoes3[0]) && /Curso/.test(secoes3[1]) && /Outro/.test(secoes3[2]), 'o início separa as aulas por tipo: ' + secoes3.join(' | '));
+await p.click('[data-filtro="outro"]');
+confere((await p.$$('[data-abrir]')).length === 1 && (await p.$$('.secao-tipo')).length === 1, 'o filtro "Outro" mostra só as aulas desse tipo');
 await p.click('[data-abrir]');
 await esperarTexto(p, 'De onde vem cada informação');
 await p.click('text=De onde vem cada informação');
@@ -259,7 +272,7 @@ await p.close();
 console.log('3b. aula parada no formato antigo continua de onde parou');
 p = await novaPagina(ctx, 'window.__semConector = true;');
 await p.goto('https://teste.local/');
-await esperarTexto(p, 'Novo material');
+await esperarTexto(p, 'Novo estudo');
 const alvo = await p.evaluate(() => {
     const db = JSON.parse(localStorage.getItem('__mockdb')), base = 'data/users/u_teste/';
     const metas = Object.keys(db).filter(k => k.startsWith(base + 'm-')).map(k => db[k]).sort((a, b) => b.criada - a.criada);
@@ -291,8 +304,8 @@ fs.copyFileSync(pdfArq, pdfTres);
 const ctx5 = await browser.newContext({ viewport: { width: 390, height: 844 } });
 p = await novaPagina(ctx5, 'window.__semConector = true; if (!sessionStorage.jaFalhou) { sessionStorage.jaFalhou = 1; window.__falhar = [{quando: \'do arquivo "material-dois.pdf"\', code: "rate_limited"}]; }');
 await p.goto('https://teste.local/');
-await esperarTexto(p, 'Novo material');
-await p.click('#nova');
+await esperarTexto(p, 'Novo estudo');
+await novoEstudo(p, 'livro');
 await escolher(p, '#escolher', [pdfArq, pdfDois]);
 await esperarTexto(p, 'material-dois.pdf');
 await escolher(p, '#escolher', pdfTres);
@@ -306,7 +319,7 @@ await p.click('#addTexto');
 await esperarTexto(p, 'Texto colado');
 confere((await p.$$('.fonte-item')).length === 3, 'o texto colado entra como a terceira fonte');
 await semVazar(p, 'a lista de fontes');
-await p.click('input[name=genero][value=livro] + span');
+
 await p.click('#preparar');
 await esperarTexto(p, 'limite de uso', 150000);
 pedidos = await p.evaluate(() => window.__pedidos);
@@ -349,7 +362,7 @@ confere(true, 'o cartão da prova mostra a última e a melhor nota');
 // aula antiga, sem prova: é criada na hora
 await p.evaluate(() => { const db = JSON.parse(localStorage.getItem('__mockdb')); for (const k of Object.keys(db)) if (/\/prova-/.test(k)) Reflect.deleteProperty(db, k); localStorage.setItem('__mockdb', JSON.stringify(db)); });
 await p.reload();
-await esperarTexto(p, 'Novo material');
+await esperarTexto(p, 'Novo estudo');
 await p.click('[data-abrir]');
 await esperarTexto(p, 'Criar e fazer a prova final');
 await p.click('#prova');
@@ -385,6 +398,139 @@ confere(!(await p.isVisible('#ouvir')), 'na tela inicial o 🔊 não aparece');
 confere(p.erros.length === 0, 'sem erros de JavaScript: ' + p.erros.join(' | '));
 await p.close();
 await ctx5.close();
+
+// ---------------------------------------------------------------- 6. tipos de material e grupos
+console.log('6. tipos de material, grupos (livro com capítulos) e organizar aulas prontas');
+const ctx6 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+p = await novaPagina(ctx6, 'window.__semConector = true;');
+await p.goto('https://teste.local/');
+await esperarTexto(p, 'Novo estudo');
+const textoCap = n => ('Capítulo ' + n + ' das Institutas. Calvino ensina que quase toda a sabedoria consiste no conhecimento de Deus e de nós mesmos. ').repeat(6);
+async function colarEPreparar(texto, titulo) {
+    await p.click('text=Colar um texto');
+    await p.fill('#colado', texto);
+    if (titulo) await p.fill('#tituloNovo', titulo);
+    await p.click('#preparar');
+}
+async function esperarProntaTitulo(titulo) {
+    await p.waitForFunction(t => [...document.querySelectorAll('[data-abrir] h3')].some(h => h.textContent === t), titulo, { timeout: 150000 });
+}
+// capítulo 1: livro novo
+await p.click('#nova');
+const nTipos = (await p.$$('[data-mat]')).length;
+confere(nTipos === 10, 'o tipo de material é perguntado antes de criar (' + nTipos + ' tipos)');
+await p.click('[data-mat="livro"]');
+await esperarTexto(p, 'De que livro é?');
+await p.check('input[name=grupo][value=novo]');
+await p.fill('#gTitulo', 'Institutas da Religião Cristã');
+await p.fill('#gAutor', 'João Calvino');
+await p.fill('#gDesc', 'A obra clássica da teologia reformada.');
+confere((await p.inputValue('#gOrdem')) === '1', 'livro novo: posição 1');
+await p.click('#seguir');
+await p.waitForSelector('#preparar');
+confere(/Livro/.test(await p.textContent('.marcas')) && /Institutas/.test(await p.textContent('.marcas')), 'a tela das fontes mostra o tipo e o grupo escolhidos');
+await colarEPreparar(textoCap(1), 'Livro I: O conhecimento de Deus');
+await p.waitForSelector('#proxima');
+await esperarProntaTitulo('Livro I: O conhecimento de Deus');
+confere(true, 'depois de criar, volta para a tela do livro, com a aula pronta e o título dado');
+// capítulo 2: "＋ Próximo capítulo"
+await p.click('#proxima');
+confere((await p.inputValue('#gOrdem')) === '2' && await p.isChecked('input[name=grupo]:checked') && (await p.$eval('input[name=grupo]:checked', i => i.value)).startsWith('g'), '"＋ Próximo capítulo" já traz o livro marcado e a posição 2');
+await p.click('#seguir');
+await colarEPreparar(textoCap(2), 'Livro II: O conhecimento de Deus Redentor');
+await esperarProntaTitulo('Livro II: O conhecimento de Deus Redentor');
+pedidos = await p.evaluate(() => window.__pedidos);
+const doCap2 = pedidos.filter(x => x.inicioModulo).slice(-5);
+confere(doCap2.every(x => x.tipoMat === 'livro' && x.grupoNome === 'Institutas da Religião Cristã' && /Livro I: O conhecimento de Deus/.test(x.grupoCtx || '')),
+    'cada módulo do capítulo 2 sabe que é livro, de que livro é, e recebe o que já foi estudado no capítulo 1');
+confere(pedidos.filter(x => x.inicioModulo).slice(0, 5).every(x => !x.grupoCtx), 'o primeiro capítulo não recebe resumo de partes anteriores');
+const textoGrupo = await p.innerText('#tela');
+confere(!/Capítulo \d|Aula \d/.test(textoGrupo.replace(/Capítulo \d+ das Institutas/g, '')), 'nenhuma numeração automática ("Capítulo 2") na tela do grupo');
+// um sermão avulso
+await p.click('#voltar');
+await p.click('#nova');
+await p.click('[data-mat="sermao"]');
+confere(await p.isChecked('input[name=grupo][value=avulsa]'), 'sermão sem série: "avulsa" já vem marcada');
+await p.click('#seguir');
+await colarEPreparar(('Sermão sobre Romanos 8. Nenhuma condenação há para os que estão em Cristo Jesus. ').repeat(6), 'Sermão de domingo');
+await esperarProntaTitulo('Sermão de domingo');
+const secoes6 = await p.$$eval('.secao-tipo', r => r.map(x => x.textContent));
+confere(secoes6.length === 2 && /Livro/.test(secoes6[0]) && /Sermão/.test(secoes6[1]) && await p.isVisible('[data-grupo] >> text=2 capítulos'), 'início: o livro (2 capítulos) e o sermão avulso, separados por tipo');
+await semVazar(p, 'o início com grupos');
+await p.screenshot({ path: path.join(capturas, 'shot-teologia-grupos.png'), fullPage: true });
+// organizar: o sermão vai para o livro
+await p.click('#organizarTudo');
+confere(!(await p.isVisible('.barra-acoes')), 'sem nada marcado, a barra de ações fica escondida');
+await p.check('label:has-text("Sermão de domingo") input');
+await esperarTexto(p, '1 aula marcada');
+await p.click('#porGrupo');
+await p.click('[data-mat="livro"]');
+await p.check('input[name=grupo]:not([value=novo]):not([value=avulsa])');
+await p.click('#seguir');
+await p.waitForSelector('#proxima');
+let ordem = await p.$$eval('.linha-ordem span', r => r.map(x => x.textContent));
+confere(ordem.length === 3 && /^3\. Sermão de domingo/.test(ordem[2]), 'organizar põe a aula no fim do livro: ' + ordem.join(' / '));
+const metasDb = () => p.evaluate(() => { const db = JSON.parse(localStorage.getItem('__mockdb')); return Object.keys(db).filter(k => k.startsWith('data/users/u_teste/m-')).map(k => db[k]); });
+const metaSermao = (await metasDb()).find(m => m.titulo === 'Sermão de domingo');
+confere(metaSermao.tipoMaterial === 'livro' && metaSermao.ordem === 3 && !metaSermao.parte && metaSermao.atualizada > metaSermao.criada, 'mudou tipo e grupo, sem rótulo automático, e marcou a aula como atualizada (para levar de novo ao celular)');
+// reordenar
+await p.$eval('details.cartao', d => { d.open = true; });
+await p.click('[data-subir="2"]');
+await p.waitForFunction(() => /^2\. Serm/.test((document.querySelectorAll('.linha-ordem span')[1] || {}).textContent || ''), null, { timeout: 10000 }).catch(() => {});
+ordem = await p.$$eval('.linha-ordem span', r => r.map(x => x.textContent));
+confere(/^2\. Sermão de domingo/.test(ordem[1]) && /^3\. Livro II/.test(ordem[2]), '↑ sobe a aula na ordem: ' + ordem.join(' / '));
+confere((await p.$$eval('[data-abrir] h3', r => r.map(x => x.textContent)))[1] === 'Sermão de domingo', 'a lista do grupo segue a nova ordem');
+// tirar do grupo (segundo toque)
+const idSermao = metaSermao.id;
+await p.click('[data-tirar="' + idSermao + '"]');
+await p.click('[data-tirar="' + idSermao + '"]');
+await esperarTexto(p, 'agora está avulsa');
+ordem = await p.$$eval('.linha-ordem span', r => r.map(x => x.textContent));
+confere(ordem.length === 2 && /^2\. Livro II/.test(ordem[1]), '× tira do grupo e a ordem se refaz');
+// editar o grupo
+await p.fill('#gT', 'Institutas (1559)');
+await p.click('#gSalvar');
+await esperarTexto(p, 'Institutas (1559)');
+confere(true, 'renomear o grupo');
+// mudar tipo do sermão pelo menu
+await p.click('#voltar');
+await p.click('[data-menu="' + idSermao + '"]');
+await p.click('#organizar');
+await p.click('[data-mat="sermao"]');
+await p.check('input[name=grupo][value=avulsa]');
+await p.click('#seguir');
+await esperarTexto(p, 'Guardado no lugar certo');
+confere((await metasDb()).find(m => m.id === idSermao).tipoMaterial === 'sermao', '"Mudar tipo ou grupo" no menu da aula');
+// a cópia leva o grupo
+await p.evaluate(() => { window.__baixado = null; });
+await p.click('#levarTodas');
+await p.waitForFunction(() => window.__baixado);
+const pacoteG = JSON.parse(await p.evaluate(() => window.__baixado.data));
+const comGrupo = pacoteG.aulas.filter(a => a.grupo);
+confere(comGrupo.length === 2 && comGrupo.every(a => a.grupo.titulo === 'Institutas (1559)' && a.grupo.autor === 'João Calvino' && a.tipoMaterial === 'livro' && a.ordem) &&
+    pacoteG.aulas.find(a => !a.grupo).tipoMaterial === 'sermao', 'a cópia leva tipo, grupo (nome, autor, descrição) e ordem');
+fs.writeFileSync(path.join(capturas, 'pacote-grupo.json'), JSON.stringify(pacoteG));
+// restaurar num navegador novo recria o grupo
+const ctx6b = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const q = await novaPagina(ctx6b, '');
+await q.goto('https://teste.local/');
+await esperarTexto(q, 'Restaurar');
+await escolher(q, '#restaurar', path.join(capturas, 'pacote-grupo.json'));
+await esperarTexto(q, '3 aulas importadas');
+await q.click('[data-grupo]');
+ordem = await q.$$eval('[data-abrir] h3', r => r.map(x => x.textContent));
+confere(ordem.join(' / ') === 'Livro I: O conhecimento de Deus / Livro II: O conhecimento de Deus Redentor', 'restaurar recria o grupo com as aulas em ordem');
+await q.close(); await ctx6b.close();
+// desfazer o grupo
+await p.click('[data-grupo]');
+await p.$eval('details.cartao', d => { d.open = true; });
+await p.click('#gDesfazer');
+await p.click('#gDesfazer');
+await esperarTexto(p, 'Novo estudo');
+confere(!(await p.$('[data-grupo]')) && (await p.$$('[data-abrir]')).length === 3, 'desfazer o grupo não apaga nenhuma aula');
+confere(p.erros.length === 0, 'sem erros de JavaScript: ' + p.erros.join(' | '));
+await p.close();
+await ctx6.close();
 
 // ---------------------------------------------------------------- 4. modo app Android
 console.log('4. modo app Android (TeologiaNativo), importando a cópia');
@@ -490,6 +636,20 @@ await a.click('#lido');
 await esperarTexto(a, 'Terça-feira · dia 2 de 5');
 confere(true, '"Terminei o estudo de hoje" leva ao dia seguinte');
 await a.click('#voltar'); await a.click('#voltar');
+// grupos no app: a cópia do Claude traz o livro com os capítulos; dá para reordenar no celular
+await a.evaluate(t => window.__arquivoRecebido(t), fs.readFileSync(path.join(capturas, 'pacote-grupo.json'), 'utf8'));
+await a.waitForSelector('[data-grupo]');
+confere(await a.isVisible('[data-grupo] >> text=Institutas (1559)'), 'no app, o grupo importado aparece no início');
+await a.click('[data-grupo]');
+confere(!(await a.$('#proxima')), 'no app, não há "＋ Próximo capítulo" (aula nova se prepara no Claude)');
+const copiasAntes = await a.evaluate(() => window.__copiasNativas.length);
+await a.$eval('details.cartao', d => { d.open = true; });
+await a.click('[data-descer="0"]');
+ordem = await a.$$eval('.linha-ordem span', r => r.map(x => x.textContent));
+const gravado = await a.evaluate(() => JSON.parse(window.__arquivosNativos['grupos'] || 'null'));
+confere(/^1\. Livro II/.test(ordem[0]) && gravado && gravado.lista.length === 1 && (await a.evaluate(() => window.__copiasNativas.length)) > copiasAntes,
+    'no app, reordenar funciona, o grupo fica guardado no aparelho e a cópia em Downloads é refeita');
+await a.click('#voltar');
 await a.evaluate(t => window.__arquivoRecebido(t), '{"formato":"outro"}');
 await esperarTexto(a, 'não é uma aula');
 confere(true, 'arquivo errado é recusado com aviso');
