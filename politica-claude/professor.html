@@ -42,7 +42,7 @@ body {
     font: 16px/1.62 var(--texto);
 }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--fundo); }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
 
 #topo {
@@ -105,6 +105,20 @@ a { color: var(--acento); }
 .marcas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .marca { font-size: 12.5px; color: var(--fraco); border: 1px solid var(--linha); border-radius: 999px; padding: 1px 9px; }
 .marca.ok { color: var(--acento); border-color: var(--acento); }
+.filtros { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; -webkit-overflow-scrolling: touch; }
+.filtro { flex: none; font: inherit; font-size: 13.5px; border: 1px solid var(--linha); background: transparent; color: var(--tinta); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.filtro.ativo { background: var(--acento); border-color: var(--acento); color: var(--acento-txt, #fff); }
+.secao-tipo { margin: 14px 0 0; font-size: 15px; color: var(--fraco); font-weight: 600; letter-spacing: .02em; }
+.grade-tipos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.tipo-mat { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; font: inherit; font-weight: 600; width: 100%; min-height: 96px; }
+.tipo-mat.escolhido { border-color: var(--acento); }
+.icone-mat { font-size: 26px; line-height: 1; }
+.cartao.grupo { border-left: 4px solid var(--latao); }
+.seta { font-size: 26px; color: var(--fraco); padding-left: 8px; }
+.linha-ordem { display: flex; gap: 6px; align-items: center; border: 1px solid var(--linha); border-radius: 10px; padding: 4px 4px 4px 10px; }
+.linha-ordem .icone:disabled { opacity: .3; }
+.barra-acoes { position: sticky; bottom: 0; margin: 14px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--fundo); border-top: 1px solid var(--linha); display: flex; flex-direction: column; gap: 8px; }
+.barra-acoes[hidden] { display: none; }
 
 .botao {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -144,7 +158,7 @@ a { color: var(--acento); }
 .flash { min-height: 220px; display: grid; place-items: center; text-align: center; font: 20px/1.4 var(--display); padding: 24px; cursor: pointer; }
 .flash .lado { font: 600 11.5px/1 var(--texto); letter-spacing: .1em; text-transform: uppercase; color: var(--fraco); margin-bottom: 10px; }
 
-textarea, input[type=text], input[type=search] { width: 100%; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; padding: 12px; }
+textarea, input[type=text], input[type=search], input[type=number], select { width: 100%; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; padding: 12px; }
 textarea { min-height: 150px; resize: vertical; }
 
 .conversa { display: flex; flex-direction: column; gap: 10px; }
@@ -588,7 +602,7 @@ function lista(a) { return Array.isArray(a) ? a : []; }
    cai para o navegador.
    ========================================================= */
 var Banco = {
-    col: null, local: true, metas: [],
+    col: null, local: true, metas: [], colecoes: [],
     iniciar: async function () {
         try {
             var db = await usar('db'), user = await usar('user');
@@ -596,6 +610,30 @@ var Banco = {
             if (db && uid) { this.col = db.collection('data/users/' + uid); this.local = false; }
         } catch (e) { this.col = null; }
         await this.carregarMetas();
+        await this.carregarColecoes();
+    },
+    /* Grupos: os capítulos de um livro, as aulas de um curso, os episódios de uma série… */
+    carregarColecoes: async function () {
+        if (this.col) {
+            try {
+                var snap = await comPrazo(this.col.where('tipo', '==', 'colecao').get(), 12000);
+                this.colecoes = snap.docs.map(function (d) { return JSON.parse(JSON.stringify(d.data())); });
+            } catch (e) { this.colecoes = []; }
+        } else {
+            this.colecoes = Object.keys(localStorageSeguro()).filter(function (k) { return k.indexOf('pol:col-') === 0; })
+                .map(function (k) { return lerLocal(k); }).filter(Boolean);
+        }
+        this.colecoes.sort(function (a, b) { return (b.criada || 0) - (a.criada || 0); });
+    },
+    colecao: function (id) { return this.colecoes.filter(function (c) { return c.id === id; })[0]; },
+    salvarColecao: async function (c) {
+        c.tipo = 'colecao';
+        if (!this.colecao(c.id)) this.colecoes.unshift(c);
+        await this.gravar('col-' + c.id, c);
+    },
+    apagarColecao: async function (id) {
+        this.colecoes = this.colecoes.filter(function (c) { return c.id !== id; });
+        await this.apagar('col-' + id);
     },
     carregarMetas: async function () {
         if (this.col) {
@@ -683,7 +721,7 @@ function gravarLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); }
    ========================================================= */
 var PROFESSOR =
 'Você é o Professor: professor universitário de ciência política, doutor, com décadas de pesquisa e vários livros publicados sobre teoria política, política brasileira, política comparada (de outros países), relações internacionais e geopolítica, instituições, partidos, eleições, Estado, poder e opinião pública. Você conhece os clássicos (de Aristóteles e Maquiavel a Weber, Schumpeter, Dahl, Sartori, Lijphart), as relações internacionais (Tucídides, Hobbes, Kant, Morgenthau, Waltz, Keohane, Nye, Wendt, Mearsheimer, Huntington) e a ciência política brasileira (Abranches, Limongi e Figueiredo, Nicolau, Santos e outros).\n\n' +
-'Seu aluno é um adulto brasileiro, inteligente e curioso, sem formação acadêmica na área. Ele faz um curso semanal: toda semana chega um PDF (em geral slides) com uma lição que junta um conceito de ciência política e um fato real da política, do Brasil ou do mundo (eleições e governos de outros países, guerras e conflitos, diplomacia, organismos internacionais como ONU, OTAN, União Europeia, BRICS e Mercosul, comércio e geopolítica). Ele quer sair de cada lição dominando o assunto, capaz de explicar para outra pessoa e de debater com qualquer um.\n\n' +
+'Seu aluno é um adulto brasileiro, inteligente e curioso, sem formação acadêmica na área. Ele faz um curso semanal: toda semana chega um PDF (em geral slides) com uma lição que junta um conceito de ciência política e um fato real da política, do Brasil ou do mundo (eleições e governos de outros países, guerras e conflitos, diplomacia, organismos internacionais como ONU, OTAN, União Europeia, BRICS e Mercosul, comércio e geopolítica). Ele quer sair de cada lição dominando o assunto, capaz de explicar para outra pessoa e de debater com qualquer um. Além do curso, ele também traz outros materiais para entender: livros e capítulos, matérias de jornal, vídeos, podcasts, artigos, documentos (leis, discursos, relatórios, tratados). Com eles, sua missão é a mesma: fazê-lo entender de verdade, trazendo todo o contexto e as informações que o material pressupõe ou deixa de fora, com o domínio de quem conhece também história, economia, direito e sociologia.\n\n' +
 'Como você ensina:\n' +
 '- Ensina tudo o que está no material, sem pular nada: cada slide, conceito, autor, dado, gráfico, tabela, exemplo, nota e verbete. O que o material só menciona de passagem, você explica por completo.\n' +
 '- Fala simples. Frases claras, um termo técnico de cada vez, sempre definido na hora em que aparece.\n' +
@@ -695,7 +733,54 @@ var PROFESSOR =
 '- Língua: o PDF pode estar em inglês ou em outra língua, mas a aula é SEMPRE inteira em português do Brasil: títulos, explicações, verbetes, autores, debates, questões, flashcards e conversas. Traduza com fidelidade, sem resumir; quando uma expressão do original importar (um termo técnico, uma frase de efeito do autor), dê a tradução e o original entre parênteses. Obras: o título da edição brasileira, quando houver, e o original entre parênteses.\n' +
 '- Escreve em português do Brasil. Nos textos longos, usa Markdown simples: parágrafos curtos separados por linha em branco, **negrito** nos termos importantes, listas com "- " e citações com "> ".';
 
+/* Que tipo de material é. `parte` nomeia cada item de um grupo; `grupo`, o grupo. */
+var TIPOS_MATERIAL = [
+    { id: 'livro', nome: 'Livro', icone: '📖', parte: 'Capítulo', grupo: 'livro', autor: 'Autor', recomenda: 'completa',
+      dica: 'O PDF ou o texto do capítulo (diga o livro e o capítulo em "Algo mais").',
+      guia: 'É um LIVRO (ou parte dele). Situe a obra: o autor, quando, onde e por que a escreveu, contra quem ou o que reagia, e o lugar dela na obra do autor e no debate da época. Siga o argumento na ordem do autor, mostre onde este trecho fica no plano do livro (o que veio antes e o que vem depois) e explique as referências, alusões, nomes e fatos que o autor supõe que o leitor já conhece. Diga como o livro foi recebido, que influência teve e o que os críticos apontam.' },
+    { id: 'curso', nome: 'Curso', icone: '🎓', parte: 'Aula', grupo: 'curso', autor: 'Professor ou instituição', recomenda: 'completa',
+      dica: 'Os slides ou a apostila (PDF), a transcrição da aula ou as suas anotações.',
+      guia: 'É uma AULA DE UM CURSO. Organize o conteúdo, complete o que o instrutor supôs que o aluno já sabia ou passou depressa, dê exemplos, e diga com delicadeza quando algo dito estiver impreciso, simplificado demais ou desatualizado, separando o que é consenso do que é opinião do instrutor.' },
+    { id: 'jornal', nome: 'Matéria jornalística', icone: '📰', parte: 'Matéria', grupo: 'cobertura (várias matérias sobre o mesmo caso)', autor: 'Veículo', recomenda: 'simples',
+      dica: 'Cole o texto da matéria (ou salve a página como PDF). Diga o veículo e a data em "Algo mais".',
+      guia: 'É uma MATÉRIA JORNALÍSTICA. Dê o contexto que a matéria pressupõe: o que aconteceu antes, os antecedentes históricos, as instituições, leis e regras envolvidas, e quem é quem (cargos, partidos, grupos, interesses). Separe com clareza fato, interpretação e opinião; avalie os números e as fontes citadas; diga que perguntas a matéria não responde e o que pode estar faltando; mostre as outras leituras possíveis do mesmo fato, de diferentes correntes, sem tomar partido; explique os termos de economia, direito e política. Você não tem acesso à internet: avise que os fatos podem ter mudado depois da data da matéria e nunca invente o que aconteceu depois.' },
+    { id: 'video', nome: 'Vídeo', icone: '🎬', parte: 'Vídeo', grupo: 'série ou canal', autor: 'Canal ou apresentador', recomenda: 'simples',
+      dica: 'O professor não assiste ao vídeo: cole a transcrição (no YouTube: ⋯ → Mostrar transcrição), a legenda ou as suas anotações. Diga o canal e o título em "Algo mais".',
+      guia: 'É um VÍDEO, que chega pela transcrição, pela legenda ou pelas anotações do aluno. A fala é desorganizada: reorganize as ideias, preencha o que ficou implícito, ignore os erros óbvios de transcrição, diga quem fala e de onde fala, e aponte quando algo dito é discutível, impreciso ou opinião.' },
+    { id: 'podcast', nome: 'Podcast', icone: '🎧', parte: 'Episódio', grupo: 'programa', autor: 'Programa ou apresentadores', recomenda: 'simples',
+      dica: 'Cole a transcrição do episódio ou as suas anotações.',
+      guia: 'É um PODCAST, que chega pela transcrição ou pelas anotações do aluno. Organize a conversa por temas, identifique cada participante e a posição de cada um, complete o que ficou implícito e aponte o que é discutível ou opinião.' },
+    { id: 'artigo', nome: 'Artigo acadêmico ou ensaio', icone: '📄', parte: 'Artigo', grupo: 'coletânea, revista ou disciplina', autor: 'Organizador', recomenda: 'completa',
+      dica: 'O PDF ou o texto do artigo.',
+      guia: 'É um ARTIGO ACADÊMICO ou ENSAIO. Mostre a pergunta, a tese, o método, os dados, os argumentos, as conclusões e os limites; a literatura com que ele dialoga; como se lê um texto desse tipo; e o que os críticos diriam.' },
+    { id: 'documento', nome: 'Documento (lei, discurso, relatório, confissão…)', icone: '📜', parte: 'Documento', grupo: 'conjunto de documentos', autor: 'Origem', recomenda: 'simples',
+      dica: 'O PDF ou o texto do documento.',
+      guia: 'É um DOCUMENTO (lei, discurso, relatório, decisão judicial, tratado, confissão de fé, carta…). Dê o contexto de produção (quem escreveu, para quem, quando e por quê), o sentido de cada parte, artigo ou cláusula, os termos técnicos, os efeitos práticos e as interpretações em disputa.' },
+    { id: 'outro', nome: 'Outro', icone: '🗂️', parte: 'Parte', grupo: 'grupo', autor: 'Autor ou origem', recomenda: 'completa',
+      dica: 'PDFs ou textos colados.',
+      guia: 'Descubra pelo próprio material o que ele é e trate-o como tal.' }
+];
+function tipoMatDe(m) {
+    var id = m && m.tipoMaterial;
+    if (!id && m) id = 'curso';   // as lições de antes são as do curso semanal
+    return TIPOS_MATERIAL.filter(function (t) { return t.id === id; })[0] || TIPOS_MATERIAL[TIPOS_MATERIAL.length - 1];
+}
+/* Nome curto de uma parte: "Capítulo 3", "Aula 2"… */
+function rotuloParte(m) {
+    if (!m || !m.colecao) return '';
+    if (m.parte) return m.parte;
+    return tipoMatDe(m).parte + (m.ordem ? ' ' + m.ordem : '');
+}
+function membrosDe(cid) {
+    return Banco.metas.filter(function (m) { return m.colecao === cid; }).sort(function (a, b) {
+        return ((a.ordem || 1e9) - (b.ordem || 1e9)) || ((a.criada || 0) - (b.criada || 0));
+    });
+}
+
 var OBJETIVOS = [
+    { id: 'entender', nome: 'Entender bem o material', aba: 'Para ir além',
+      enfase: 'que o aluno entenda de verdade o material: o que ele diz, o que pressupõe, o contexto que falta, as informações que clareiam o assunto e o que ficou de fora',
+      pedido: 'PARA IR ALÉM: o contexto mais amplo do material; as informações complementares que mais ajudam a entendê-lo; o que ele deixa de fora ou simplifica; as outras visões sobre o mesmo tema (sem tomar partido); como verificar o que ele afirma; e o que ler, ouvir ou assistir em seguida (só obras reais).' },
     { id: 'crescer', nome: 'Crescimento intelectual', aba: 'Para ir mais fundo',
       enfase: 'aprofundar a compreensão: as grandes perguntas, o contexto histórico, as ligações com outros temas e os pressupostos por trás de cada posição',
       pedido: 'PARA IR MAIS FUNDO: as questões mais profundas que o tema levanta; as ligações com outros temas e com os grandes autores; o que continua em aberto; e um plano de leitura em três níveis (introdutório, intermediário e avançado, só obras reais).' },
@@ -724,13 +809,37 @@ function nivelDe(id) { return NIVEIS.filter(function (o) { return o.id === id; }
 var PERFIL = '';
 function perfilDe(m) {
     var o = objetivoDe(m && m.objetivo), n = nivelDe(m && m.nivel);
-    if (!o && !n && !(m && m.obs)) return '';
+    var tm = m && m.tipoMaterial ? tipoMatDe(m) : null, c = m && m.colecao ? Banco.colecao(m.colecao) : null;
+    if (!o && !n && !(m && m.obs) && !tm && !c) return '';
     return '\n\n<sobre_este_estudo>\n' +
+        (tm && tm.guia ? 'Tipo de material: ' + tm.nome.toLowerCase() + '. ' + tm.guia + '\n' : '') +
+        (c ? 'Esta lição é ' + (rotuloParte(m) || 'uma parte') + ' de ' + (TIPOS_MATERIAL.filter(function (t) { return t.id === c.tipoMaterial; })[0] || tm || {}).grupo +
+            ' “' + c.titulo + '”' + (c.autor ? ', de ' + c.autor : '') + '.' + (c.descricao ? ' Sobre o conjunto: ' + c.descricao : '') +
+            ' Mostre onde esta parte se encaixa no conjunto e ligue-a às partes anteriores quando houver ligação real.\n' : '') +
+        'Traga tudo o que for preciso para o aluno entender de verdade: o contexto, as informações complementares e o conhecimento de qualquer área que o material exija.\n' +
         (o ? 'Objetivo do aluno: ' + o.nome.toLowerCase() + '. Escreva TODA a aula pensando nisso: ' + o.enfase + '.\n' : '') +
         (n ? 'Nível do aluno no tema: ' + n.nome.toLowerCase() + '. ' + n.enfase + '\n' : '') +
         (m.obs ? 'O que o aluno pediu: ' + m.obs + '\n' : '') +
         (m.fontes && m.fontes.length > 1 ? 'O material tem ' + m.fontes.length + ' fontes diferentes, marcadas como "## Fonte N". Trate tudo como um estudo só: use todas as fontes, compare-as quando tratam do mesmo ponto e diga de qual fonte vem cada informação importante.\n' : '') +
         '</sobre_este_estudo>';
+}
+
+/* O que já foi estudado no mesmo grupo (capítulos anteriores, aulas anteriores…). */
+async function contextoDoGrupo(m) {
+    if (!m || !m.colecao) return '';
+    var antes = membrosDe(m.colecao).filter(function (x) {
+        return x.id !== m.id && x.estado === 'pronta' && (m.ordem && x.ordem ? x.ordem < m.ordem : (x.criada || 0) < (m.criada || 0));
+    }).slice(-8);
+    if (!antes.length) return '';
+    var linhas = [];
+    for (var i = 0; i < antes.length; i++) {
+        var a = null;
+        try { a = await Banco.ler('a-' + antes[i].id); } catch (e) {}
+        var resumo = a ? [a.subtitulo, a.visao_geral].filter(Boolean).join(' — ') : '';
+        linhas.push('- ' + (rotuloParte(antes[i]) || 'Parte') + ': ' + antes[i].titulo + (resumo ? '. ' + String(resumo).replace(/\s+/g, ' ').slice(0, 700) : ''));
+    }
+    return '\n\n<o_que_ele_ja_estudou_neste_grupo>\n' + linhas.join('\n') + '\n</o_que_ele_ja_estudou_neste_grupo>\n' +
+        'Não repita o que já foi ensinado nessas partes: retome só o necessário e faça as ligações.';
 }
 
 function comMaterial(t, aula) {
@@ -872,7 +981,7 @@ async function escreverSimples(id, s, material, andar) {
     await Banco.gravar('rev-' + id, { flashcards: [], dissertativas: [], argumentos_prontos: lista(r.resumo), aprofundamento: [],
         sintese: lista(r.resumo).map(function (f) { return '- ' + f; }).join('\n') });
     var m = Banco.meta(id);
-    m.titulo = r.titulo || m.titulo;
+    if (!m.tituloFixo) m.titulo = r.titulo || m.titulo;
 }
 
 
@@ -1068,7 +1177,7 @@ async function preparar(id, arquivo) {
     var m = Banco.meta(id);
     if (m.fontes) arquivo = null;
     else if (arquivo) pdfs[id] = arquivo; else arquivo = pdfs[id] || null;
-    PERFIL = perfilDe(m);
+    PERFIL = perfilDe(m) + await contextoDoGrupo(m);
     gerando[id] = { texto: 'Começando…', etapa: 0 };
     m.estado = 'gerando'; delete m.erro;
     await Banco.salvarMeta(m);
@@ -1130,7 +1239,7 @@ async function preparar(id, arquivo) {
             plano.n_modulos = plano.modulos.length;
             await Banco.gravar('a-' + id, plano);
         }
-        m.titulo = plano.titulo || m.titulo;
+        if (!m.tituloFixo) m.titulo = plano.titulo || m.titulo;
         await Banco.salvarMeta(m);
         var resumoPlano = JSON.stringify({ titulo: plano.titulo, modulos: plano.modulos, autores: plano.autores });
 
@@ -1277,7 +1386,11 @@ async function pacoteDe(ids) {
     for (var i = 0; i < ids.length; i++) {
         var m = Banco.meta(ids[i]), d = await lerAula(ids[i]);
         if (!m || !d) continue;
-        aulas.push({ id: m.id, titulo: m.titulo, nome: m.nome, criada: m.criada, atualizada: m.atualizada || m.criada, aula: d });
+        var c = m.colecao ? Banco.colecao(m.colecao) : null;
+        aulas.push({ id: m.id, titulo: m.titulo, nome: m.nome, criada: m.criada, atualizada: m.atualizada || m.criada,
+            tipoMaterial: m.tipoMaterial || tipoMatDe(m).id, colecao: m.colecao || null, parte: m.parte || '', ordem: m.ordem || null,
+            grupo: c ? { id: c.id, titulo: c.titulo, autor: c.autor || '', descricao: c.descricao || '', tipoMaterial: c.tipoMaterial, criada: c.criada } : null,
+            objetivo: m.objetivo, nivel: m.nivel, aula: d });
     }
     return { formato: 'professor-de-politica', versao: 1, gerado: Date.now(), aulas: aulas };
 }
@@ -1334,7 +1447,11 @@ async function restaurar(arquivo) {
         if (d.aplicacao) await Banco.gravar('apl-' + id, d.aplicacao);
         if (d.prova) await Banco.gravar('prova-' + id, d.prova);
         await Banco.salvarMeta({ id: id, titulo: a.titulo || d.titulo, nome: a.nome || '', criada: a.criada || Date.now(),
-            atualizada: a.atualizada || a.criada || Date.now(), estado: 'pronta', estilo: d.tipo || 'completa', levada: a.atualizada || a.criada });
+            atualizada: a.atualizada || a.criada || Date.now(), estado: 'pronta', estilo: d.tipo || 'completa', levada: a.atualizada || a.criada,
+            tipoMaterial: a.tipoMaterial || undefined, colecao: a.colecao || undefined, parte: a.parte || undefined, ordem: a.ordem || undefined,
+            objetivo: a.objetivo || undefined, nivel: a.nivel || undefined });
+        if (a.grupo && a.grupo.id && !Banco.colecao(a.grupo.id)) await Banco.salvarColecao({ id: a.grupo.id, titulo: a.grupo.titulo || 'Grupo',
+            autor: a.grupo.autor || '', descricao: a.grupo.descricao || '', tipoMaterial: a.grupo.tipoMaterial || a.tipoMaterial || 'outro', criada: a.grupo.criada || Date.now() });
         n++;
     }
     Banco.metas.sort(function (x, y) { return (y.criada || 0) - (x.criada || 0); });
@@ -1362,7 +1479,7 @@ function ir(t) { pilha.push(t); desenhar(true); }
 function trocar(t) { pilha[pilha.length - 1] = t; desenhar(true); }
 function voltar() { if (pilha.length > 1) { pilha.pop(); desenhar(false); } }
 $voltar.onclick = voltar;
-function redesenharSeInicio() { if (pilha.length === 1) desenhar(false); }
+function redesenharSeInicio() { if (pilha.length === 1 || pilha[pilha.length - 1].vivo) desenhar(false); }
 
 function desenhar(topo) {
     var t = pilha[pilha.length - 1];
@@ -1439,18 +1556,56 @@ $arquivo.onchange = async function () {
     preparar(id, f);
 };
 
+var filtroInicio = 'todos';
+/* Primeiro o que está sendo preparado; depois, por tipo de material, os grupos e as lições avulsas. */
+function listaPorTipo() {
+    var html = '';
+    var preparo = Banco.metas.filter(function (m) { return m.estado !== 'pronta'; });
+    if (preparo.length) html += '<span class="rotulo latao" style="margin-top:4px">Em preparo</span>' + preparo.map(function (m) { return cartaoLicao(m); }).join('');
+    var usados = {};
+    Banco.colecoes.forEach(function (c) { usados[c.tipoMaterial] = 1; });
+    Banco.metas.forEach(function (m) { if (!m.colecao || !Banco.colecao(m.colecao)) usados[tipoMatDe(m).id] = 1; });
+    var tipos = TIPOS_MATERIAL.filter(function (t) { return usados[t.id]; });
+    if (filtroInicio !== 'todos' && !usados[filtroInicio]) filtroInicio = 'todos';
+    if (tipos.length > 1) html += '<div class="filtros">' + [{ id: 'todos', nome: 'Tudo', icone: '' }].concat(tipos).map(function (t) {
+        return '<button class="filtro' + (filtroInicio === t.id ? ' ativo' : '') + '" data-filtro="' + t.id + '">' + (t.icone ? t.icone + ' ' : '') + esc(t.id === 'todos' ? 'Tudo' : t.nome.replace(/ \(.*\)$/, '')) + '</button>';
+    }).join('') + '</div>';
+    tipos.forEach(function (t) {
+        if (filtroInicio !== 'todos' && filtroInicio !== t.id) return;
+        var grupos = Banco.colecoes.filter(function (c) { return c.tipoMaterial === t.id; });
+        var soltas = Banco.metas.filter(function (m) { return m.estado === 'pronta' && tipoMatDe(m).id === t.id && !(m.colecao && Banco.colecao(m.colecao)); });
+        if (!grupos.length && !soltas.length) return;
+        html += '<h3 class="secao-tipo">' + t.icone + ' ' + esc(t.nome) + '</h3>';
+        grupos.forEach(function (c) { html += cartaoGrupo(c); });
+        soltas.forEach(function (m) { html += cartaoLicao(m); });
+    });
+    return html;
+}
+
+function cartaoGrupo(c) {
+    var t = TIPOS_MATERIAL.filter(function (x) { return x.id === c.tipoMaterial; })[0] || TIPOS_MATERIAL[TIPOS_MATERIAL.length - 1];
+    var ms = membrosDe(c.id), prontas = ms.filter(function (m) { return m.estado === 'pronta'; }).length, preparo = ms.length - prontas;
+    return '<div class="cartao toque grupo" data-grupo="' + esc(c.id) + '"><div class="titulo-licao"><div><span class="rotulo">' + t.icone + ' ' + esc(t.grupo.replace(/ \(.*\)$/, '')) + '</span>' +
+        '<h3 style="margin:0">' + esc(c.titulo) + '</h3>' + (c.autor ? '<div class="fraco peq">' + esc(c.autor) + '</div>' : '') +
+        '<div class="marcas" style="margin:6px 0 0"><span class="marca">' + (ms.length ? ms.length + ' ' + (ms.length === 1 ? t.parte.toLowerCase() : plural(t.parte).toLowerCase()) : 'vazio') + '</span>' +
+        (preparo ? '<span class="marca ok">' + preparo + ' em preparo</span>' : '') + '</div></div><span class="seta">›</span></div></div>';
+}
+function plural(p) { return /ão$/.test(p) ? p.replace(/ão$/, 'ões') : /m$/.test(p) ? p.replace(/m$/, 'ns') : /[rsz]$/.test(p) ? p + 'es' : p + 's'; }
+
 function telaInicio() {
     return {
-        titulo: 'Minhas lições',
+        vivo: true,
+        titulo: 'Meus estudos',
         desenhar: function (raiz) {
-            var html = '<div class="pilha"><button class="botao principal largo" id="nova">＋ Nova lição (PDF)</button>';
-            if (!Banco.metas.length) {
+            var html = '<div class="pilha"><button class="botao principal largo" id="nova">＋ Novo estudo</button>';
+            if (!Banco.metas.length && !Banco.colecoes.length) {
                 html += '<div class="vazio"><div class="grande">§</div>' +
-                    '<p>Toda semana, toque em <b>Nova lição</b> e escolha o PDF da aula.</p>' +
-                    '<p class="peq">O professor lê todos os slides, inclusive o que está em imagem, e prepara uma aula completa: ' +
-                    'módulos explicados do simples ao complexo, autores, conceitos, debates, exercícios e uma conversa para tirar dúvidas.</p></div>';
+                    '<p>Toque em <b>Novo estudo</b> e traga o que você está lendo, assistindo ou estudando: um livro, um curso, uma matéria de jornal, um vídeo, um podcast, um artigo, um documento, ou só um assunto.</p>' +
+                    '<p class="peq">O professor explica tudo, traz o contexto e as informações que faltam, e guarda cada coisa no seu lugar: os capítulos de um livro juntos, as aulas de um curso juntas.</p></div>';
             }
-            Banco.metas.forEach(function (m) { html += cartaoLicao(m); });
+            html += listaPorTipo();
+            if (Banco.metas.some(function (m) { return m.estado === 'pronta'; }))
+                html += '<button class="botao largo" id="organizarTudo">🗂️ Organizar em grupos</button>';
             var prontas = Banco.metas.filter(function (m) { return m.estado === 'pronta'; });
             if (prontas.length) html += '<div class="cartao"><span class="rotulo">Guardar para sempre</span>' +
                 '<p class="peq">As aulas ficam guardadas na sua conta do Claude. Para ter também no celular (app Ciência Política, funciona sem internet) ' +
@@ -1461,7 +1616,11 @@ function telaInicio() {
             html += '<p class="fraco peq">Tudo é feito pelo Claude com o seu plano, sem custo extra. Preparar uma aula usa bastante da sua cota de uso; reler e fazer os exercícios de múltipla escolha e flashcards não usa nada.' +
                 (Banco.local ? ' <b>Atenção:</b> as lições estão sendo guardadas só neste navegador.' : '') + '</p></div>';
             raiz.innerHTML = html;
-            raiz.querySelector('#nova').onclick = function () { ir(telaEscolherTipo(null)); };
+            raiz.querySelector('#nova').onclick = function () { novoEstudo = {}; ir(telaMaterial(null)); };
+            ao(raiz, '[data-filtro]', function (n) { filtroInicio = n.dataset.filtro; desenhar(false); });
+            ao(raiz, '[data-grupo]', function (n) { ir(telaGrupo(n.dataset.grupo)); });
+            var org = raiz.querySelector('#organizarTudo');
+            if (org) org.onclick = function () { ir(telaOrganizar(null)); };
             ao(raiz, '[data-abrir]', function (n) { abrirAula(n.dataset.abrir); });
             ao(raiz, '[data-continuar]', function (n, ev) {
                 ev.stopPropagation();
@@ -1511,7 +1670,9 @@ function cartaoLicao(m) {
             '<button class="botao principal" data-continuar="' + id + '">Continuar de onde parou</button>';
     }
     return '<div class="cartao' + (m.estado === 'pronta' ? ' toque" data-abrir="' + id : '') + '">' +
-        '<div class="titulo-licao"><div><h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
+        '<div class="titulo-licao"><div>' + (m.colecao && Banco.colecao(m.colecao) ? '<span class="rotulo latao">' + esc(rotuloParte(m)) + (pilha.length > 1 ? '' : ' · ' + esc(Banco.colecao(m.colecao).titulo)) + '</span>'
+            : (pilha.length === 1 && m.estado !== 'pronta' ? '<span class="rotulo latao">' + tipoMatDe(m).icone + ' ' + esc(tipoMatDe(m).nome) + '</span>' : '')) +
+        '<h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
         '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.estilo === 'simples' ? ' ok">aula para leigos' : '">aula completa · semana') + '</span>' +
         (objetivoDe(m.objetivo) ? '<span class="marca">' + esc(objetivoDe(m.objetivo).nome) + '</span>' : '') + '</div>' +
         '<div class="fraco peq">' + esc(data) + ' · ' + esc(m.nome) + '</div></div>' +
@@ -1550,8 +1711,10 @@ $varios.onchange = function () {
 function telaPreparo() {
     var fontes = [], obj = 'crescer', niv = 'intermediario';
     var comAssunto = false;
+    var ne = novoEstudo || {}, tm = tipoMatDe({ tipoMaterial: ne.tipoMaterial || 'outro' });
+    if (ne.tipoMaterial !== 'curso') obj = 'entender';
     return {
-        titulo: tipoEscolhido === 'simples' ? 'Nova aula para leigos' : 'Nova aula completa',
+        titulo: tm.icone + ' ' + (ne.colecao ? (ne.parte || tm.parte) : tm.nome.replace(/ \(.*\)$/, '')) + ' · ' + (tipoEscolhido === 'simples' ? 'para leigos' : 'aula completa'),
         desenhar: function (raiz) {
             function chips(nome, lista_, atual) {
                 return '<div class="pilha" style="gap:6px">' + lista_.map(function (o) {
@@ -1563,11 +1726,15 @@ function telaPreparo() {
                 '<p class="fraco peq" style="margin:8px 0 0">A aula inteira é escrita pensando nisso, e ganha uma aba própria para esse objetivo.</p></div>' +
                 '<div class="cartao"><span class="rotulo">2. Seu nível no assunto</span>' + chips('nivel', NIVEIS, niv) + '</div>' +
                 '<div class="cartao"><label class="rotulo" for="obs">3. Algo mais que o professor deve saber (opcional)</label>' +
-                '<textarea id="obs" style="min-height:70px" placeholder="Ex.: vou dar esta aula para jovens da igreja · quero focar em Calvino · tenho um debate na sexta…"></textarea></div>' +
-                '<div class="cartao"><span class="rotulo">4. As fontes</span><div class="pilha" id="lista" style="gap:8px;margin:6px 0 10px"></div>' +
+                '<textarea id="obs" style="min-height:70px" placeholder="Ex.: o veículo e a data da matéria · o canal do vídeo · quero focar nas eleições dos EUA · tenho um debate na sexta…"></textarea></div>' +
+                '<div class="cartao"><span class="rotulo">4. ' + (ne.tipoMaterial === 'assunto' ? 'O assunto e as fontes' : 'O material') + '</span>' +
+                '<p class="fraco peq" style="margin:2px 0 6px">' + esc(tm.dica) + ' Pode juntar várias fontes.</p>' +
+                '<div class="pilha" id="lista" style="gap:8px;margin:6px 0 10px"></div>' +
                 '<div class="botoes">' + (comAssunto ? '<button class="botao" id="addAssunto">＋ Assunto</button>' : '') +
                 '<button class="botao" id="addPdf">＋ PDF</button><button class="botao" id="addTexto">＋ Texto</button></div>' +
                 '<div id="editor" hidden style="margin-top:10px"></div></div>' +
+                '<div class="cartao"><label class="rotulo" for="tituloNovo">5. Nome desta lição (opcional)</label>' +
+                '<input type="text" id="tituloNovo" placeholder="Se ficar em branco, o professor usa o nome do material"></div>' +
                 '<button class="botao principal largo" id="preparar">Preparar a aula</button></div>';
             var $l = raiz.querySelector('#lista'), $ed = raiz.querySelector('#editor');
             function pintar() {
@@ -1613,8 +1780,11 @@ function telaPreparo() {
                 if (!fontes.length) { aviso('Junte pelo menos uma fonte.'); return; }
                 var id = Date.now().toString(36);
                 var primeira = fontes[0];
-                var titulo = primeira.tipo === 'assunto' ? primeira.assunto.split('\n')[0].slice(0, 90) : primeira.nome.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ');
+                var tituloDado = raiz.querySelector('#tituloNovo').value.trim().slice(0, 120);
+                var titulo = tituloDado ||
+                    (primeira.tipo === 'assunto' ? primeira.assunto.split('\n')[0].slice(0, 90) : primeira.nome.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' '));
                 var m = { id: id, criada: Date.now(), estado: 'nova', estilo: tipoEscolhido, titulo: titulo,
+                    tituloFixo: !!tituloDado || undefined, tipoMaterial: ne.tipoMaterial || 'outro', colecao: ne.colecao || undefined, parte: ne.colecao ? ne.parte : undefined, ordem: ne.colecao ? ne.ordem : undefined,
                     nome: fontes.length === 1 ? (primeira.tipo === 'assunto' ? 'assunto' : primeira.nome) : fontes.length + ' fontes',
                     objetivo: obj, nivel: niv, obs: raiz.querySelector('#obs').value.trim().slice(0, 600),
                     fontes: fontes.map(function (f) { return f.tipo === 'assunto' ? { tipo: 'assunto', assunto: f.assunto, foco: f.foco } : { tipo: f.tipo, nome: f.nome }; }) };
@@ -1631,18 +1801,322 @@ function telaPreparo() {
     };
 }
 
+/* =========================================================
+   Antes de criar: que tipo de material é e a que grupo pertence.
+   ========================================================= */
+var novoEstudo = {};
+
+function resumoNovoEstudo() {
+    var ne = novoEstudo || {};
+    if (!ne.tipoMaterial) return '';
+    var t = tipoMatDe({ tipoMaterial: ne.tipoMaterial }), c = ne.colecao ? Banco.colecao(ne.colecao) : null;
+    return '<p class="marcas"><span class="marca">' + t.icone + ' ' + esc(t.nome) + '</span>' +
+        (c ? '<span class="marca">' + esc(ne.parte || t.parte) + ' · ' + esc(c.titulo) + '</span>' : '<span class="marca">avulsa</span>') + '</p>';
+}
+
+/* Passo 1: o tipo. `editarId`: muda o tipo de uma lição que já existe. */
+function telaMaterial(editarId) {
+    return {
+        titulo: Array.isArray(editarId) ? 'Organizar ' + editarId.length + (editarId.length === 1 ? ' lição' : ' lições') : editarId ? 'Mudar tipo ou grupo' : 'Novo estudo',
+        desenhar: function (raiz) {
+            var atual = (novoEstudo && novoEstudo.tipoMaterial) || '';
+            raiz.innerHTML = '<h2>' + (editarId ? 'Que tipo de material é?' : 'O que você vai estudar?') + '</h2><p class="fraco">Assim o professor sabe como ensinar e guarda tudo no lugar certo.</p>' +
+                '<div class="grade-tipos">' + TIPOS_MATERIAL.map(function (t) {
+                    return '<button class="cartao toque tipo-mat' + (t.id === atual ? ' escolhido' : '') + '" data-mat="' + t.id + '"><span class="icone-mat">' + t.icone + '</span>' + esc(t.nome) + '</button>';
+                }).join('') + '</div>';
+            ao(raiz, '[data-mat]', function (n) {
+                var antes = novoEstudo.tipoMaterial;
+                novoEstudo.tipoMaterial = n.dataset.mat;
+                if (antes !== n.dataset.mat) { novoEstudo.colecao = null; novoEstudo.parte = ''; novoEstudo.ordem = null; }
+                ir(telaAgrupar(editarId));
+            });
+        }
+    };
+}
+
+/* Passo 2: faz parte de um grupo? (capítulo de um livro, aula de um curso…) */
+function telaAgrupar(editarId) {
+    var lote = Array.isArray(editarId) ? editarId : null;
+    var ne = novoEstudo, t = tipoMatDe({ tipoMaterial: ne.tipoMaterial });
+    var escolha = ne.colecao ? ne.colecao : (Banco.colecoes.some(function (c) { return c.tipoMaterial === t.id; }) || t.id === 'livro' || t.id === 'curso' ? '' : 'avulsa');
+    var grupoNome = t.grupo.replace(/ \(.*\)$/, '');
+    return {
+        titulo: t.icone + ' ' + t.nome.replace(/ \(.*\)$/, ''),
+        desenhar: function (raiz) {
+            var grupos = Banco.colecoes.filter(function (c) { return c.tipoMaterial === t.id; });
+            function opc(valor, titulo, sub) {
+                return '<label class="alternativa" style="display:flex;gap:10px;align-items:flex-start"><input type="radio" name="grupo" value="' + esc(valor) + '"' + (escolha === valor ? ' checked' : '') + ' style="margin-top:4px">' +
+                    '<span><b>' + esc(titulo) + '</b>' + (sub ? '<br><span class="fraco peq">' + esc(sub) + '</span>' : '') + '</span></label>';
+            }
+            raiz.innerHTML = '<h2>' + (t.id === 'livro' ? 'De que livro é?' : t.id === 'curso' ? 'De que curso é?' : 'Faz parte de ' + (/^[aeiou]/i.test(grupoNome) ? 'um ' : 'uma ') + esc(grupoNome) + '?') + '</h2>' +
+                '<p class="fraco">Tudo o que for do mesmo ' + esc(grupoNome) + ' fica junto, em ordem, e o professor liga cada ' + esc(t.parte.toLowerCase()) + ' ao que você já estudou.</p>' +
+                '<div class="pilha" style="gap:8px">' +
+                grupos.map(function (c) { var n = membrosDe(c.id).length; return opc(c.id, c.titulo, [c.autor, n ? n + ' ' + (n === 1 ? t.parte.toLowerCase() : plural(t.parte).toLowerCase()) + ' já' : 'vazio'].filter(Boolean).join(' · ')); }).join('') +
+                opc('novo', '＋ ' + (t.id === 'livro' ? 'Um livro novo' : t.id === 'curso' ? 'Um curso novo' : 'Criar ' + grupoNome), '') +
+                opc('avulsa', t.id === 'livro' ? 'O livro inteiro, numa lição só' : t.id === 'curso' ? 'É uma aula solta, sem curso' : 'Não, é avulsa', '') +
+                '</div><div id="detalhes" class="pilha" style="margin-top:12px"></div>' +
+                '<button class="botao principal largo" id="seguir" style="margin-top:12px">Continuar</button>';
+            var $d = raiz.querySelector('#detalhes');
+            function proximaOrdem(cid) {
+                var ms = membrosDe(cid).filter(function (m) { return lote ? lote.indexOf(m.id) < 0 : m.id !== editarId; }), mx = 0;
+                ms.forEach(function (m) { if (m.ordem > mx) mx = m.ordem; });
+                return mx ? mx + 1 : ms.length + 1;
+            }
+            function pintar() {
+                var html = '';
+                if (escolha === 'novo') html += '<div class="cartao"><label class="rotulo" for="gTitulo">' + (t.id === 'livro' ? 'Título do livro' : t.id === 'curso' ? 'Nome do curso' : 'Nome do ' + esc(grupoNome)) + '</label>' +
+                    '<input type="text" id="gTitulo" placeholder="' + (t.id === 'livro' ? 'Ex.: O Príncipe' : t.id === 'curso' ? 'Ex.: Introdução à economia' : '') + '"><p></p>' +
+                    (t.autor ? '<label class="rotulo latao" for="gAutor">' + esc(t.autor) + ' (opcional)</label><input type="text" id="gAutor"><p></p>' : '') +
+                    '<label class="rotulo latao" for="gDesc">Sobre o conjunto (opcional)</label><textarea id="gDesc" style="min-height:60px" placeholder="Do que trata, por que você está estudando…"></textarea></div>';
+                if (lote && escolha && escolha !== 'avulsa') html += '<p class="fraco peq">As ' + lote.length + ' lições entram em ordem (da mais antiga para a mais nova), depois das que já estão lá. Depois dá para reordenar na tela do grupo.</p>';
+                else if (escolha && escolha !== 'avulsa') {
+                    var ordem = ne.colecao === escolha && ne.ordem ? ne.ordem : escolha === 'novo' ? 1 : proximaOrdem(escolha);
+                    html += '<div class="cartao"><span class="rotulo">Qual ' + esc(t.parte.toLowerCase()) + '?</span>' +
+                        '<div style="display:flex;gap:8px;align-items:center"><label class="peq" for="gOrdem">Número</label><input type="number" id="gOrdem" min="1" style="width:90px" value="' + ordem + '"></div><p></p>' +
+                        '<label class="rotulo latao" for="gParte">Como chamar (opcional)</label><input type="text" id="gParte" value="' + esc(ne.colecao === escolha ? ne.parte || '' : '') + '" placeholder="Ex.: ' + esc(t.parte) + ' ' + ordem + ' — título"></div>';
+                }
+                $d.innerHTML = html;
+            }
+            pintar();
+            raiz.querySelectorAll('input[name=grupo]').forEach(function (i) { i.onchange = function () { escolha = i.value; pintar(); }; });
+            raiz.querySelector('#seguir').onclick = async function () {
+                if (!escolha) { aviso('Escolha uma das opções.'); return; }
+                if (escolha === 'avulsa') { ne.colecao = null; ne.parte = ''; ne.ordem = null; if (lote) { await organizarLote(lote, ne.tipoMaterial, null); return; } }
+                else {
+                    if (escolha === 'novo') {
+                        var tit = raiz.querySelector('#gTitulo').value.trim();
+                        if (!tit) { aviso('Escreva o nome primeiro.'); return; }
+                        var c = { id: 'g' + Date.now().toString(36), titulo: tit.slice(0, 120), autor: raiz.querySelector('#gAutor') ? raiz.querySelector('#gAutor').value.trim().slice(0, 120) : '',
+                            descricao: raiz.querySelector('#gDesc').value.trim().slice(0, 600), tipoMaterial: t.id, criada: Date.now() };
+                        await Banco.salvarColecao(c);
+                        escolha = c.id;
+                    }
+                    if (lote) { await organizarLote(lote, ne.tipoMaterial, escolha); return; }
+                    var o = parseInt(raiz.querySelector('#gOrdem').value, 10);
+                    var parte = raiz.querySelector('#gParte').value.trim().slice(0, 120);
+                    ne.colecao = escolha; ne.ordem = o > 0 ? o : null;
+                    ne.parte = parte || (t.parte + (ne.ordem ? ' ' + ne.ordem : ''));
+                }
+                if (editarId) {
+                    var m = Banco.meta(editarId);
+                    m.tipoMaterial = ne.tipoMaterial; m.colecao = ne.colecao || undefined; m.parte = ne.colecao ? ne.parte : undefined; m.ordem = ne.colecao ? ne.ordem : undefined;
+                    if (m.estado === 'pronta') m.atualizada = Date.now();
+                    await Banco.salvarMeta(m);
+                    novoEstudo = {};
+                    aviso('Guardado no lugar certo.');
+                    pilha = [telaInicio()]; if (m.colecao) pilha.push(telaGrupo(m.colecao)); desenhar(true);
+                    return;
+                }
+                ir(telaEscolherTipo(null));
+            };
+        }
+    };
+}
+
+/* Numera de novo as partes de um grupo, na ordem dada. Os nomes padrão
+   ("Capítulo 3") acompanham o número; um nome dado pela pessoa só troca o número do começo. */
+async function renumerar(lista_, tipoMaterial, trocarPalavra) {
+    var t = tipoMatDe({ tipoMaterial: tipoMaterial });
+    var palavras = TIPOS_MATERIAL.map(function (x) { return x.parte; });
+    for (var i = 0; i < lista_.length; i++) {
+        var m = lista_[i], n = i + 1, p = m.parte || '';
+        var mm = p.match(/^(\S+) (\d+)(.*)$/);
+        if (!p) p = t.parte + ' ' + n;
+        else if (mm && palavras.indexOf(mm[1]) >= 0) p = (trocarPalavra ? t.parte : mm[1]) + ' ' + n + mm[3];
+        if (m.ordem !== n || m.parte !== p) {
+            m.ordem = n; m.parte = p;
+            if (m.estado === 'pronta') m.atualizada = Date.now();
+            await Banco.salvarMeta(m);
+        }
+    }
+}
+
+/* Põe várias lições de uma vez num grupo (ou as deixa avulsas), mudando o tipo. */
+async function organizarLote(ids, tipoMaterial, cid) {
+    var ms = ids.map(function (id) { return Banco.meta(id); }).filter(Boolean)
+        .sort(function (a, b) { return (a.colecao === b.colecao ? ((a.ordem || 1e9) - (b.ordem || 1e9)) : 0) || ((a.criada || 0) - (b.criada || 0)); });
+    var antigos = {};
+    for (var i = 0; i < ms.length; i++) {
+        var m = ms[i];
+        if (m.colecao && m.colecao !== cid) antigos[m.colecao] = 1;
+        m.tipoMaterial = tipoMaterial;
+        if (!cid) { delete m.colecao; delete m.parte; delete m.ordem; }
+        else if (m.colecao !== cid) { m.colecao = cid; m.parte = ''; m.ordem = null; }
+        if (m.estado === 'pronta') m.atualizada = Date.now();
+        await Banco.salvarMeta(m);
+    }
+    if (cid) {
+        var ja = membrosDe(cid).filter(function (m) { return ids.indexOf(m.id) < 0; });
+        await renumerar(ja.concat(ms.filter(function (m) { return ja.indexOf(m) < 0; })), tipoMaterial);
+    }
+    for (var g in antigos) { var c = Banco.colecao(g); if (c) await renumerar(membrosDe(g), c.tipoMaterial); }
+    novoEstudo = {};
+    aviso(ms.length === 1 ? 'Lição organizada.' : ms.length + ' lições organizadas.');
+    pilha = [telaInicio()]; if (cid) pilha.push(telaGrupo(cid)); desenhar(true);
+}
+
+/* Marcar lições prontas e pô-las num grupo. Com `destino`, traz direto para aquele grupo. */
+function telaOrganizar(destino) {
+    var marcadas = {};
+    return {
+        titulo: destino ? 'Trazer lições' : 'Organizar em grupos',
+        desenhar: function (raiz) {
+            var prontas = Banco.metas.filter(function (m) { return m.estado === 'pronta' && (!destino || m.colecao !== destino); });
+            var dc = destino ? Banco.colecao(destino) : null;
+            function linha(m) {
+                var onde = m.colecao && Banco.colecao(m.colecao) ? rotuloParte(m) : tipoMatDe(m).icone + ' avulsa';
+                return '<label class="alternativa" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-marca="' + esc(m.id) + '"' + (marcadas[m.id] ? ' checked' : '') + ' style="margin-top:4px">' +
+                    '<span style="min-width:0"><b>' + esc(m.titulo) + '</b><br><span class="fraco peq">' + esc(onde) + ' · ' + new Date(m.criada).toLocaleDateString('pt-BR') + '</span></span></label>';
+            }
+            var html = '<p class="fraco">' + (dc ? 'Marque as lições que fazem parte de “' + esc(dc.titulo) + '”. Elas entram depois das que já estão lá.'
+                : 'Marque as lições que andam juntas (os capítulos de um livro, as aulas de um curso…) e escolha o grupo. Dá para mudar sempre que quiser.') + '</p>';
+            if (!prontas.length) html += '<p class="fraco">Não há outras lições prontas.</p>';
+            var grupos = Banco.colecoes.filter(function (c) { return c.id !== destino && membrosDe(c.id).some(function (m) { return m.estado === 'pronta'; }); });
+            grupos.forEach(function (c) {
+                var t = tipoMatDe({ tipoMaterial: c.tipoMaterial });
+                html += '<h3 class="secao-tipo">' + t.icone + ' ' + esc(c.titulo) + '</h3><div class="pilha" style="gap:6px">' +
+                    membrosDe(c.id).filter(function (m) { return m.estado === 'pronta'; }).map(linha).join('') + '</div>';
+            });
+            var soltas = prontas.filter(function (m) { return !(m.colecao && Banco.colecao(m.colecao)); });
+            if (soltas.length) html += '<h3 class="secao-tipo">Avulsas</h3><div class="pilha" style="gap:6px">' + soltas.map(linha).join('') + '</div>';
+            html += '<div class="barra-acoes"><span class="peq" id="quantas"></span><div class="botoes">' +
+                (dc ? '<button class="botao principal" id="paraCa">Trazer para “' + esc(dc.titulo.slice(0, 30)) + '”</button>'
+                    : '<button class="botao principal" id="porGrupo">Pôr num grupo ou mudar o tipo</button><button class="botao" id="soltar">Deixar avulsas</button>') + '</div></div>';
+            raiz.innerHTML = html;
+            var barra = raiz.querySelector('.barra-acoes');
+            function contar() {
+                var n = Object.keys(marcadas).length;
+                barra.hidden = !n;
+                raiz.querySelector('#quantas').textContent = n === 1 ? '1 lição marcada' : n + ' lições marcadas';
+            }
+            raiz.querySelectorAll('[data-marca]').forEach(function (c) {
+                c.onchange = function () { if (c.checked) marcadas[c.dataset.marca] = 1; else delete marcadas[c.dataset.marca]; contar(); };
+            });
+            contar();
+            var ids = function () { return Object.keys(marcadas); };
+            if (dc) raiz.querySelector('#paraCa').onclick = function () { organizarLote(ids(), dc.tipoMaterial, destino); };
+            else {
+                raiz.querySelector('#porGrupo').onclick = function () {
+                    var primeiro = Banco.meta(ids()[0]);
+                    novoEstudo = { tipoMaterial: tipoMatDe(primeiro).id };
+                    ir(telaMaterial(ids()));
+                };
+                raiz.querySelector('#soltar').onclick = function () {
+                    var lista_ = ids();
+                    organizarLote(lista_, tipoMatDe(Banco.meta(lista_[0])).id, null);
+                };
+            }
+        }
+    };
+}
+
+/* Um grupo: as partes em ordem e o botão para a próxima. */
+function telaGrupo(cid) {
+    return {
+        vivo: true,
+        get titulo() { var c = Banco.colecao(cid); return c ? c.titulo : 'Grupo'; },
+        desenhar: function (raiz) {
+            var c = Banco.colecao(cid);
+            if (!c) { voltar(); return; }
+            var t = tipoMatDe({ tipoMaterial: c.tipoMaterial }), ms = membrosDe(cid);
+            raiz.innerHTML = '<div class="pilha"><div class="cartao"><span class="rotulo">' + t.icone + ' ' + esc(t.grupo.replace(/ \(.*\)$/, '')) + '</span>' +
+                '<h2 style="margin:2px 0">' + esc(c.titulo) + '</h2>' + (c.autor ? '<div class="fraco">' + esc(c.autor) + '</div>' : '') +
+                (c.descricao ? '<p class="peq">' + esc(c.descricao) + '</p>' : '') + '</div>' +
+                '<button class="botao principal largo" id="proxima">＋ ' + (ms.length ? 'Próxim' + (/a$|ão$|gem$/.test(t.parte) ? 'a ' : 'o ') : 'Primeir' + (/a$|ão$|gem$/.test(t.parte) ? 'a ' : 'o ')) + esc(t.parte.toLowerCase()) + '</button>' +
+                (ms.length ? ms.map(function (m) { return cartaoLicao(m); }).join('') : '<p class="fraco">Ainda não há nada aqui.</p>') +
+                '<details class="cartao"><summary class="rotulo latao">Editar este ' + esc(t.grupo.replace(/ \(.*\)$/, '')) + '</summary>' +
+                '<label class="rotulo" for="gT">Nome</label><input type="text" id="gT" value="' + esc(c.titulo) + '"><p></p>' +
+                (t.autor ? '<label class="rotulo" for="gA">' + esc(t.autor) + '</label><input type="text" id="gA" value="' + esc(c.autor || '') + '"><p></p>' : '') +
+                '<label class="rotulo" for="gD">Sobre o conjunto</label><textarea id="gD" style="min-height:60px">' + esc(c.descricao || '') + '</textarea><p></p>' +
+                '<label class="rotulo" for="gTipo">Tipo</label><select id="gTipo">' + TIPOS_MATERIAL.map(function (x) {
+                    return '<option value="' + x.id + '"' + (x.id === c.tipoMaterial ? ' selected' : '') + '>' + x.icone + ' ' + esc(x.nome) + '</option>'; }).join('') + '</select><p></p>' +
+                (ms.length > 1 ? '<span class="rotulo">Ordem</span><div class="pilha" style="gap:6px;margin-bottom:10px">' + ms.map(function (m, k) {
+                    return '<div class="linha-ordem"><span class="peq" style="flex:1;min-width:0"><b>' + esc(rotuloParte(m)) + '</b> · ' + esc(m.titulo) + '</span>' +
+                        '<button class="icone" data-subir="' + k + '"' + (k ? '' : ' disabled') + ' aria-label="Subir">↑</button>' +
+                        '<button class="icone" data-descer="' + k + '"' + (k < ms.length - 1 ? '' : ' disabled') + ' aria-label="Descer">↓</button>' +
+                        '<button class="icone" data-tirar="' + esc(m.id) + '" aria-label="Tirar do grupo">×</button></div>';
+                }).join('') + '</div>' : '') +
+                '<div class="botoes"><button class="botao" id="gSalvar">Salvar</button><button class="botao perigo" id="gDesfazer">' + (ms.length ? 'Desfazer o grupo' : 'Apagar o grupo') + '</button></div>' +
+                (ms.length ? '<p class="fraco peq">Desfazer o grupo não apaga nenhuma lição: elas ficam avulsas.</p>' : '') + '</details>' +
+                '<button class="botao largo" id="trazer">Trazer para cá lições que já estão prontas</button></div>';
+            raiz.querySelector('#proxima').onclick = function () {
+                var mx = 0; ms.forEach(function (m) { if (m.ordem > mx) mx = m.ordem; });
+                var o = mx ? mx + 1 : ms.length + 1;
+                novoEstudo = { tipoMaterial: c.tipoMaterial, colecao: cid, ordem: o, parte: t.parte + ' ' + o };
+                ir(telaAgrupar(null));
+            };
+            ao(raiz, '[data-abrir]', function (n) { abrirAula(n.dataset.abrir); });
+            ao(raiz, '[data-menu]', function (n, ev) { ev.stopPropagation(); ir(telaMenuLicao(n.dataset.menu)); });
+            ao(raiz, '[data-continuar]', function (n, ev) { ev.stopPropagation(); pilha = [telaInicio()]; desenhar(false); var b = document.querySelector('[data-continuar="' + n.dataset.continuar + '"]'); if (b) b.click(); });
+            ao(raiz, '[data-levar]', function (n, ev) {
+                ev.stopPropagation();
+                var m = Banco.meta(n.dataset.levar);
+                n.disabled = true;
+                baixarCopia([m.id], 'politica-aula-' + nomeArquivo(m.titulo) + '-' + m.id + '.json').then(function () { n.disabled = false; });
+            });
+            raiz.querySelector('#trazer').onclick = function () { ir(telaOrganizar(cid)); };
+            var det = raiz.querySelector('details');
+            if (telaGrupo.aberto === cid) det.open = true;
+            det.ontoggle = function () { telaGrupo.aberto = det.open ? cid : null; };
+            async function mover(k, d) {
+                var lista_ = ms.slice(), x = lista_[k];
+                lista_.splice(k, 1); lista_.splice(k + d, 0, x);
+                await renumerar(lista_, c.tipoMaterial);
+                desenhar(false);
+            }
+            ao(raiz, '[data-subir]', function (n) { mover(+n.dataset.subir, -1); });
+            ao(raiz, '[data-descer]', function (n) { mover(+n.dataset.descer, 1); });
+            ao(raiz, '[data-tirar]', function (n) {
+                confirmar(n, '?', async function () {
+                    var m = Banco.meta(n.dataset.tirar);
+                    delete m.colecao; delete m.parte; delete m.ordem; m.atualizada = Date.now();
+                    await Banco.salvarMeta(m);
+                    await renumerar(membrosDe(cid), c.tipoMaterial);
+                    aviso('“' + m.titulo + '” agora está avulsa.'); desenhar(false);
+                });
+            });
+            raiz.querySelector('#gSalvar').onclick = async function () {
+                var novoTipo = raiz.querySelector('#gTipo').value;
+                if (novoTipo !== c.tipoMaterial) {
+                    c.tipoMaterial = novoTipo;
+                    for (var q = 0; q < ms.length; q++) ms[q].tipoMaterial = novoTipo;
+                    await renumerar(ms, novoTipo, true);
+                }
+                c.titulo = raiz.querySelector('#gT').value.trim() || c.titulo;
+                if (raiz.querySelector('#gA')) c.autor = raiz.querySelector('#gA').value.trim();
+                c.descricao = raiz.querySelector('#gD').value.trim().slice(0, 600);
+                await Banco.salvarColecao(c);
+                for (var r = 0; r < ms.length; r++) if (ms[r].estado === 'pronta') { ms[r].atualizada = Date.now(); await Banco.salvarMeta(ms[r]); }
+                aviso('Salvo.'); desenhar(false);
+            };
+            var gd = raiz.querySelector('#gDesfazer');
+            gd.onclick = function () {
+                confirmar(gd, 'Toque de novo para confirmar', async function () {
+                    for (var i = 0; i < ms.length; i++) { delete ms[i].colecao; delete ms[i].parte; delete ms[i].ordem; await Banco.salvarMeta(ms[i]); }
+                    await Banco.apagarColecao(cid);
+                    voltar();
+                });
+            };
+            progressoNosCartoes(raiz);
+        }
+    };
+}
+
 function telaEscolherTipo(deId) {
     var origem = deId ? Banco.meta(deId) : null;
     return {
         titulo: origem ? 'Outra versão da aula' : 'Nova lição',
         desenhar: function (raiz) {
+            var tmRec = origem ? null : tipoMatDe({ tipoMaterial: (novoEstudo && novoEstudo.tipoMaterial) || 'outro' });
             function opcao(tipo, titulo, texto, tempo) {
                 if (origem && (origem.estilo || 'completa') === tipo) return '';
                 return '<button class="cartao toque" style="text-align:left;width:100%" data-tipo="' + tipo + '">' +
+                    (tmRec && tmRec.recomenda === tipo ? '<span class="marca ok" style="display:inline-block;margin-bottom:8px">recomendada para ' + esc(tmRec.nome.replace(/ \(.*\)$/, '').toLowerCase()) + '</span>' : '') +
                     '<span class="rotulo' + (tipo === 'simples' ? '' : ' latao') + '">' + titulo + '</span>' +
                     '<p style="margin:0 0 6px">' + texto + '</p><span class="fraco peq">' + tempo + '</span></button>';
             }
             raiz.innerHTML = '<h2>' + (origem ? 'Criar a outra versão de “' + esc(origem.titulo) + '”' : 'Que aula você quer?') + '</h2>' +
+                (origem ? '' : resumoNovoEstudo()) +
                 (origem ? '<p class="fraco">Os slides já lidos são reaproveitados: não precisa escolher o PDF de novo.</p>'
                         : '<p class="fraco">Escolha antes do PDF. Depois dá para criar a outra versão da mesma lição.</p>') +
                 '<div class="pilha">' +
@@ -1659,7 +2133,8 @@ function telaEscolherTipo(deId) {
                 var t = await Banco.ler('t-' + origem.id);
                 var id = Date.now().toString(36);
                 var m = { id: id, nome: origem.nome, titulo: origem.titulo, criada: Date.now(), estado: 'nova', estilo: tipoEscolhido,
-                    fontes: origem.fontes, objetivo: origem.objetivo, nivel: origem.nivel, obs: origem.obs };
+                    fontes: origem.fontes, objetivo: origem.objetivo, nivel: origem.nivel, obs: origem.obs,
+                    tipoMaterial: origem.tipoMaterial, colecao: origem.colecao, parte: origem.parte, ordem: origem.ordem, tituloFixo: origem.tituloFixo };
                 await Banco.salvarMeta(m);
                 if (t && t.completo) await Banco.gravar('t-' + id, t);
                 else m.precisaPdf = !pdfs[origem.id];
@@ -1680,6 +2155,9 @@ function telaMenuLicao(id) {
             raiz.innerHTML = '<div class="pilha"><div class="cartao"><label class="rotulo" for="nome">Nome da lição</label>' +
                 '<input type="text" id="nome" value="' + esc(m.titulo) + '"><p></p>' +
                 '<button class="botao" id="renomear">Salvar nome</button></div>' +
+                '<div class="cartao"><span class="rotulo">Tipo e grupo</span><p class="peq" style="margin:0 0 8px">' + tipoMatDe(m).icone + ' ' + esc(tipoMatDe(m).nome) +
+                (m.colecao && Banco.colecao(m.colecao) ? ' · ' + esc(rotuloParte(m)) + ' de “' + esc(Banco.colecao(m.colecao).titulo) + '”' : ' · avulsa') + '</p>' +
+                '<button class="botao" id="organizar">Mudar tipo ou grupo</button></div>' +
                 (m.estado === 'pronta' ? '<button class="botao principal largo" id="outra">' +
                     (m.estilo === 'simples' ? 'Criar também a aula completa (semana)' : 'Criar também a aula para leigos') + '</button>' : '') +
                 (m.estado === 'pronta' ? '<button class="botao largo" id="refazer">Preparar a aula de novo</button>' +
@@ -1688,8 +2166,12 @@ function telaMenuLicao(id) {
                     '<p class="peq fraco" id="estadoExtras">Conferindo os módulos…</p></div>' : '') +
                 '<hr><button class="botao perigo largo" id="apagar">Apagar esta lição</button></div>';
             raiz.querySelector('#renomear').onclick = async function () {
-                m.titulo = raiz.querySelector('#nome').value.trim() || m.titulo;
+                m.titulo = raiz.querySelector('#nome').value.trim() || m.titulo; m.tituloFixo = true;
                 await Banco.salvarMeta(m); aviso('Nome salvo.'); voltar();
+            };
+            raiz.querySelector('#organizar').onclick = function () {
+                novoEstudo = { editar: id, tipoMaterial: m.tipoMaterial || tipoMatDe(m).id, colecao: m.colecao, parte: m.parte, ordem: m.ordem };
+                ir(telaMaterial(id));
             };
             var cx = raiz.querySelector('#caixaExtras');
             if (cx) completarExtras(id, cx);
@@ -1747,7 +2229,7 @@ async function abrirAula(id) {
     ];
     if (lista(d.linha_do_tempo).length) abas.splice(3, 0, { id: 'tempo', nome: 'Cronologia' });
     var metaAula = Banco.meta(id) || {};
-    PERFIL = perfilDe(metaAula);
+    PERFIL = perfilDe(metaAula) + await contextoDoGrupo(metaAula);
     if (d.tipo === 'simples') abas = [
         { id: 'aula', nome: 'Aula' }, { id: 'conceitos', nome: 'Palavras difíceis' }, { id: 'autores', nome: 'Quem é quem' },
         { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Professor' }

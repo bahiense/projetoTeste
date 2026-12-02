@@ -42,7 +42,7 @@ body {
     font: 16px/1.62 var(--texto);
 }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--fundo); }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
 
 #topo {
@@ -115,6 +115,10 @@ a { color: var(--acento); }
 .icone-mat { font-size: 26px; line-height: 1; }
 .cartao.grupo { border-left: 4px solid var(--latao); }
 .seta { font-size: 26px; color: var(--fraco); padding-left: 8px; }
+.linha-ordem { display: flex; gap: 6px; align-items: center; border: 1px solid var(--linha); border-radius: 10px; padding: 4px 4px 4px 10px; }
+.linha-ordem .icone:disabled { opacity: .3; }
+.barra-acoes { position: sticky; bottom: 0; margin: 14px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--fundo); border-top: 1px solid var(--linha); display: flex; flex-direction: column; gap: 8px; }
+.barra-acoes[hidden] { display: none; }
 
 .botao {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -154,7 +158,7 @@ a { color: var(--acento); }
 .flash { min-height: 220px; display: grid; place-items: center; text-align: center; font: 20px/1.4 var(--display); padding: 24px; cursor: pointer; }
 .flash .lado { font: 600 11.5px/1 var(--texto); letter-spacing: .1em; text-transform: uppercase; color: var(--fraco); margin-bottom: 10px; }
 
-textarea, input[type=text], input[type=search] { width: 100%; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; padding: 12px; }
+textarea, input[type=text], input[type=search], input[type=number], select { width: 100%; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; padding: 12px; }
 textarea { min-height: 150px; resize: vertical; }
 
 .conversa { display: flex; flex-direction: column; gap: 10px; }
@@ -1628,6 +1632,8 @@ function telaInicio() {
                     '<p class="peq">O mestre explica tudo, traz o contexto e as informações que faltam, e guarda cada coisa no seu lugar: os capítulos de um livro juntos, as aulas de um curso juntas.</p></div>';
             }
             html += listaPorTipo();
+            if (Banco.metas.some(function (m) { return m.estado === 'pronta'; }))
+                html += '<button class="botao largo" id="organizarTudo">🗂️ Organizar em grupos</button>';
             var prontas = Banco.metas.filter(function (m) { return m.estado === 'pronta'; });
             if (prontas.length) html += '<div class="cartao"><span class="rotulo">Guardar para sempre</span>' +
                 '<p class="peq">As aulas ficam guardadas na sua conta do Claude. Para ter também no celular (app Formação do Pensador, funciona sem internet) ' +
@@ -1641,6 +1647,8 @@ function telaInicio() {
             raiz.querySelector('#nova').onclick = function () { novoEstudo = {}; ir(telaMaterial(null)); };
             ao(raiz, '[data-filtro]', function (n) { filtroInicio = n.dataset.filtro; desenhar(false); });
             ao(raiz, '[data-grupo]', function (n) { ir(telaGrupo(n.dataset.grupo)); });
+            var org = raiz.querySelector('#organizarTudo');
+            if (org) org.onclick = function () { ir(telaOrganizar(null)); };
             ao(raiz, '[data-abrir]', function (n) { abrirAula(n.dataset.abrir); });
             ao(raiz, '[data-continuar]', function (n, ev) {
                 ev.stopPropagation();
@@ -1882,10 +1890,10 @@ function resumoNovoEstudo() {
 /* Passo 1: o tipo. `editarId`: muda o tipo de uma lição que já existe. */
 function telaMaterial(editarId) {
     return {
-        titulo: editarId ? 'Mudar tipo ou grupo' : 'Novo estudo',
+        titulo: Array.isArray(editarId) ? 'Organizar ' + editarId.length + (editarId.length === 1 ? ' lição' : ' lições') : editarId ? 'Mudar tipo ou grupo' : 'Novo estudo',
         desenhar: function (raiz) {
             var atual = (novoEstudo && novoEstudo.tipoMaterial) || '';
-            raiz.innerHTML = '<h2>O que você vai estudar?</h2><p class="fraco">Assim o mestre sabe como ensinar e guarda tudo no lugar certo.</p>' +
+            raiz.innerHTML = '<h2>' + (editarId ? 'Que tipo de material é?' : 'O que você vai estudar?') + '</h2><p class="fraco">Assim o mestre sabe como ensinar e guarda tudo no lugar certo.</p>' +
                 '<div class="grade-tipos">' + TIPOS_MATERIAL.map(function (t) {
                     return '<button class="cartao toque tipo-mat' + (t.id === atual ? ' escolhido' : '') + '" data-mat="' + t.id + '"><span class="icone-mat">' + t.icone + '</span>' + esc(t.nome) + '</button>';
                 }).join('') + '</div>';
@@ -1901,6 +1909,7 @@ function telaMaterial(editarId) {
 
 /* Passo 2: faz parte de um grupo? (capítulo de um livro, aula de um curso…) */
 function telaAgrupar(editarId) {
+    var lote = Array.isArray(editarId) ? editarId : null;
     var ne = novoEstudo, t = tipoMatDe({ tipoMaterial: ne.tipoMaterial });
     var escolha = ne.colecao ? ne.colecao : (Banco.colecoes.some(function (c) { return c.tipoMaterial === t.id; }) || t.id === 'livro' || t.id === 'curso' ? '' : 'avulsa');
     var grupoNome = t.grupo.replace(/ \(.*\)$/, '');
@@ -1922,7 +1931,7 @@ function telaAgrupar(editarId) {
                 '<button class="botao principal largo" id="seguir" style="margin-top:12px">Continuar</button>';
             var $d = raiz.querySelector('#detalhes');
             function proximaOrdem(cid) {
-                var ms = membrosDe(cid).filter(function (m) { return m.id !== editarId; }), mx = 0;
+                var ms = membrosDe(cid).filter(function (m) { return lote ? lote.indexOf(m.id) < 0 : m.id !== editarId; }), mx = 0;
                 ms.forEach(function (m) { if (m.ordem > mx) mx = m.ordem; });
                 return mx ? mx + 1 : ms.length + 1;
             }
@@ -1932,7 +1941,8 @@ function telaAgrupar(editarId) {
                     '<input type="text" id="gTitulo" placeholder="' + (t.id === 'livro' ? 'Ex.: O Príncipe' : t.id === 'curso' ? 'Ex.: Introdução à economia' : '') + '"><p></p>' +
                     (t.autor ? '<label class="rotulo latao" for="gAutor">' + esc(t.autor) + ' (opcional)</label><input type="text" id="gAutor"><p></p>' : '') +
                     '<label class="rotulo latao" for="gDesc">Sobre o conjunto (opcional)</label><textarea id="gDesc" style="min-height:60px" placeholder="Do que trata, por que você está estudando…"></textarea></div>';
-                if (escolha && escolha !== 'avulsa') {
+                if (lote && escolha && escolha !== 'avulsa') html += '<p class="fraco peq">As ' + lote.length + ' lições entram em ordem (da mais antiga para a mais nova), depois das que já estão lá. Depois dá para reordenar na tela do grupo.</p>';
+                else if (escolha && escolha !== 'avulsa') {
                     var ordem = ne.colecao === escolha && ne.ordem ? ne.ordem : escolha === 'novo' ? 1 : proximaOrdem(escolha);
                     html += '<div class="cartao"><span class="rotulo">Qual ' + esc(t.parte.toLowerCase()) + '?</span>' +
                         '<div style="display:flex;gap:8px;align-items:center"><label class="peq" for="gOrdem">Número</label><input type="number" id="gOrdem" min="1" style="width:90px" value="' + ordem + '"></div><p></p>' +
@@ -1944,7 +1954,7 @@ function telaAgrupar(editarId) {
             raiz.querySelectorAll('input[name=grupo]').forEach(function (i) { i.onchange = function () { escolha = i.value; pintar(); }; });
             raiz.querySelector('#seguir').onclick = async function () {
                 if (!escolha) { aviso('Escolha uma das opções.'); return; }
-                if (escolha === 'avulsa') { ne.colecao = null; ne.parte = ''; ne.ordem = null; }
+                if (escolha === 'avulsa') { ne.colecao = null; ne.parte = ''; ne.ordem = null; if (lote) { await organizarLote(lote, ne.tipoMaterial, null); return; } }
                 else {
                     if (escolha === 'novo') {
                         var tit = raiz.querySelector('#gTitulo').value.trim();
@@ -1954,6 +1964,7 @@ function telaAgrupar(editarId) {
                         await Banco.salvarColecao(c);
                         escolha = c.id;
                     }
+                    if (lote) { await organizarLote(lote, ne.tipoMaterial, escolha); return; }
                     var o = parseInt(raiz.querySelector('#gOrdem').value, 10);
                     var parte = raiz.querySelector('#gParte').value.trim().slice(0, 120);
                     ne.colecao = escolha; ne.ordem = o > 0 ? o : null;
@@ -1971,6 +1982,103 @@ function telaAgrupar(editarId) {
                 }
                 ir(telaEscolherTipo(null));
             };
+        }
+    };
+}
+
+/* Numera de novo as partes de um grupo, na ordem dada. Os nomes padrão
+   ("Capítulo 3") acompanham o número; um nome dado pela pessoa só troca o número do começo. */
+async function renumerar(lista_, tipoMaterial, trocarPalavra) {
+    var t = tipoMatDe({ tipoMaterial: tipoMaterial });
+    var palavras = TIPOS_MATERIAL.map(function (x) { return x.parte; });
+    for (var i = 0; i < lista_.length; i++) {
+        var m = lista_[i], n = i + 1, p = m.parte || '';
+        var mm = p.match(/^(\S+) (\d+)(.*)$/);
+        if (!p) p = t.parte + ' ' + n;
+        else if (mm && palavras.indexOf(mm[1]) >= 0) p = (trocarPalavra ? t.parte : mm[1]) + ' ' + n + mm[3];
+        if (m.ordem !== n || m.parte !== p) {
+            m.ordem = n; m.parte = p;
+            if (m.estado === 'pronta') m.atualizada = Date.now();
+            await Banco.salvarMeta(m);
+        }
+    }
+}
+
+/* Põe várias lições de uma vez num grupo (ou as deixa avulsas), mudando o tipo. */
+async function organizarLote(ids, tipoMaterial, cid) {
+    var ms = ids.map(function (id) { return Banco.meta(id); }).filter(Boolean)
+        .sort(function (a, b) { return (a.colecao === b.colecao ? ((a.ordem || 1e9) - (b.ordem || 1e9)) : 0) || ((a.criada || 0) - (b.criada || 0)); });
+    var antigos = {};
+    for (var i = 0; i < ms.length; i++) {
+        var m = ms[i];
+        if (m.colecao && m.colecao !== cid) antigos[m.colecao] = 1;
+        m.tipoMaterial = tipoMaterial;
+        if (!cid) { delete m.colecao; delete m.parte; delete m.ordem; }
+        else if (m.colecao !== cid) { m.colecao = cid; m.parte = ''; m.ordem = null; }
+        if (m.estado === 'pronta') m.atualizada = Date.now();
+        await Banco.salvarMeta(m);
+    }
+    if (cid) {
+        var ja = membrosDe(cid).filter(function (m) { return ids.indexOf(m.id) < 0; });
+        await renumerar(ja.concat(ms.filter(function (m) { return ja.indexOf(m) < 0; })), tipoMaterial);
+    }
+    for (var g in antigos) { var c = Banco.colecao(g); if (c) await renumerar(membrosDe(g), c.tipoMaterial); }
+    novoEstudo = {};
+    aviso(ms.length === 1 ? 'Lição organizada.' : ms.length + ' lições organizadas.');
+    pilha = [telaInicio()]; if (cid) pilha.push(telaGrupo(cid)); desenhar(true);
+}
+
+/* Marcar lições prontas e pô-las num grupo. Com `destino`, traz direto para aquele grupo. */
+function telaOrganizar(destino) {
+    var marcadas = {};
+    return {
+        titulo: destino ? 'Trazer lições' : 'Organizar em grupos',
+        desenhar: function (raiz) {
+            var prontas = Banco.metas.filter(function (m) { return m.estado === 'pronta' && (!destino || m.colecao !== destino); });
+            var dc = destino ? Banco.colecao(destino) : null;
+            function linha(m) {
+                var onde = m.colecao && Banco.colecao(m.colecao) ? rotuloParte(m) : tipoMatDe(m).icone + ' avulsa';
+                return '<label class="alternativa" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-marca="' + esc(m.id) + '"' + (marcadas[m.id] ? ' checked' : '') + ' style="margin-top:4px">' +
+                    '<span style="min-width:0"><b>' + esc(m.titulo) + '</b><br><span class="fraco peq">' + esc(onde) + ' · ' + new Date(m.criada).toLocaleDateString('pt-BR') + '</span></span></label>';
+            }
+            var html = '<p class="fraco">' + (dc ? 'Marque as lições que fazem parte de “' + esc(dc.titulo) + '”. Elas entram depois das que já estão lá.'
+                : 'Marque as lições que andam juntas (os capítulos de um livro, as aulas de um curso…) e escolha o grupo. Dá para mudar sempre que quiser.') + '</p>';
+            if (!prontas.length) html += '<p class="fraco">Não há outras lições prontas.</p>';
+            var grupos = Banco.colecoes.filter(function (c) { return c.id !== destino && membrosDe(c.id).some(function (m) { return m.estado === 'pronta'; }); });
+            grupos.forEach(function (c) {
+                var t = tipoMatDe({ tipoMaterial: c.tipoMaterial });
+                html += '<h3 class="secao-tipo">' + t.icone + ' ' + esc(c.titulo) + '</h3><div class="pilha" style="gap:6px">' +
+                    membrosDe(c.id).filter(function (m) { return m.estado === 'pronta'; }).map(linha).join('') + '</div>';
+            });
+            var soltas = prontas.filter(function (m) { return !(m.colecao && Banco.colecao(m.colecao)); });
+            if (soltas.length) html += '<h3 class="secao-tipo">Avulsas</h3><div class="pilha" style="gap:6px">' + soltas.map(linha).join('') + '</div>';
+            html += '<div class="barra-acoes"><span class="peq" id="quantas"></span><div class="botoes">' +
+                (dc ? '<button class="botao principal" id="paraCa">Trazer para “' + esc(dc.titulo.slice(0, 30)) + '”</button>'
+                    : '<button class="botao principal" id="porGrupo">Pôr num grupo ou mudar o tipo</button><button class="botao" id="soltar">Deixar avulsas</button>') + '</div></div>';
+            raiz.innerHTML = html;
+            var barra = raiz.querySelector('.barra-acoes');
+            function contar() {
+                var n = Object.keys(marcadas).length;
+                barra.hidden = !n;
+                raiz.querySelector('#quantas').textContent = n === 1 ? '1 lição marcada' : n + ' lições marcadas';
+            }
+            raiz.querySelectorAll('[data-marca]').forEach(function (c) {
+                c.onchange = function () { if (c.checked) marcadas[c.dataset.marca] = 1; else delete marcadas[c.dataset.marca]; contar(); };
+            });
+            contar();
+            var ids = function () { return Object.keys(marcadas); };
+            if (dc) raiz.querySelector('#paraCa').onclick = function () { organizarLote(ids(), dc.tipoMaterial, destino); };
+            else {
+                raiz.querySelector('#porGrupo').onclick = function () {
+                    var primeiro = Banco.meta(ids()[0]);
+                    novoEstudo = { tipoMaterial: tipoMatDe(primeiro).id };
+                    ir(telaMaterial(ids()));
+                };
+                raiz.querySelector('#soltar').onclick = function () {
+                    var lista_ = ids();
+                    organizarLote(lista_, tipoMatDe(Banco.meta(lista_[0])).id, null);
+                };
+            }
         }
     };
 }
@@ -1993,8 +2101,17 @@ function telaGrupo(cid) {
                 '<label class="rotulo" for="gT">Nome</label><input type="text" id="gT" value="' + esc(c.titulo) + '"><p></p>' +
                 (t.autor ? '<label class="rotulo" for="gA">' + esc(t.autor) + '</label><input type="text" id="gA" value="' + esc(c.autor || '') + '"><p></p>' : '') +
                 '<label class="rotulo" for="gD">Sobre o conjunto</label><textarea id="gD" style="min-height:60px">' + esc(c.descricao || '') + '</textarea><p></p>' +
+                '<label class="rotulo" for="gTipo">Tipo</label><select id="gTipo">' + TIPOS_MATERIAL.map(function (x) {
+                    return '<option value="' + x.id + '"' + (x.id === c.tipoMaterial ? ' selected' : '') + '>' + x.icone + ' ' + esc(x.nome) + '</option>'; }).join('') + '</select><p></p>' +
+                (ms.length > 1 ? '<span class="rotulo">Ordem</span><div class="pilha" style="gap:6px;margin-bottom:10px">' + ms.map(function (m, k) {
+                    return '<div class="linha-ordem"><span class="peq" style="flex:1;min-width:0"><b>' + esc(rotuloParte(m)) + '</b> · ' + esc(m.titulo) + '</span>' +
+                        '<button class="icone" data-subir="' + k + '"' + (k ? '' : ' disabled') + ' aria-label="Subir">↑</button>' +
+                        '<button class="icone" data-descer="' + k + '"' + (k < ms.length - 1 ? '' : ' disabled') + ' aria-label="Descer">↓</button>' +
+                        '<button class="icone" data-tirar="' + esc(m.id) + '" aria-label="Tirar do grupo">×</button></div>';
+                }).join('') + '</div>' : '') +
                 '<div class="botoes"><button class="botao" id="gSalvar">Salvar</button><button class="botao perigo" id="gDesfazer">' + (ms.length ? 'Desfazer o grupo' : 'Apagar o grupo') + '</button></div>' +
-                (ms.length ? '<p class="fraco peq">Desfazer o grupo não apaga nenhuma lição: elas ficam avulsas.</p>' : '') + '</details></div>';
+                (ms.length ? '<p class="fraco peq">Desfazer o grupo não apaga nenhuma lição: elas ficam avulsas.</p>' : '') + '</details>' +
+                '<button class="botao largo" id="trazer">Trazer para cá lições que já estão prontas</button></div>';
             raiz.querySelector('#proxima').onclick = function () {
                 var mx = 0; ms.forEach(function (m) { if (m.ordem > mx) mx = m.ordem; });
                 var o = mx ? mx + 1 : ms.length + 1;
@@ -2010,11 +2127,40 @@ function telaGrupo(cid) {
                 n.disabled = true;
                 baixarCopia([m.id], 'formacao-aula-' + nomeArquivo(m.titulo) + '-' + m.id + '.json').then(function () { n.disabled = false; });
             });
+            raiz.querySelector('#trazer').onclick = function () { ir(telaOrganizar(cid)); };
+            var det = raiz.querySelector('details');
+            if (telaGrupo.aberto === cid) det.open = true;
+            det.ontoggle = function () { telaGrupo.aberto = det.open ? cid : null; };
+            async function mover(k, d) {
+                var lista_ = ms.slice(), x = lista_[k];
+                lista_.splice(k, 1); lista_.splice(k + d, 0, x);
+                await renumerar(lista_, c.tipoMaterial);
+                desenhar(false);
+            }
+            ao(raiz, '[data-subir]', function (n) { mover(+n.dataset.subir, -1); });
+            ao(raiz, '[data-descer]', function (n) { mover(+n.dataset.descer, 1); });
+            ao(raiz, '[data-tirar]', function (n) {
+                confirmar(n, '?', async function () {
+                    var m = Banco.meta(n.dataset.tirar);
+                    delete m.colecao; delete m.parte; delete m.ordem; m.atualizada = Date.now();
+                    await Banco.salvarMeta(m);
+                    await renumerar(membrosDe(cid), c.tipoMaterial);
+                    aviso('“' + m.titulo + '” agora está avulsa.'); desenhar(false);
+                });
+            });
             raiz.querySelector('#gSalvar').onclick = async function () {
+                var novoTipo = raiz.querySelector('#gTipo').value;
+                if (novoTipo !== c.tipoMaterial) {
+                    c.tipoMaterial = novoTipo;
+                    for (var q = 0; q < ms.length; q++) ms[q].tipoMaterial = novoTipo;
+                    await renumerar(ms, novoTipo, true);
+                }
                 c.titulo = raiz.querySelector('#gT').value.trim() || c.titulo;
                 if (raiz.querySelector('#gA')) c.autor = raiz.querySelector('#gA').value.trim();
                 c.descricao = raiz.querySelector('#gD').value.trim().slice(0, 600);
-                await Banco.salvarColecao(c); aviso('Salvo.'); desenhar(false);
+                await Banco.salvarColecao(c);
+                for (var r = 0; r < ms.length; r++) if (ms[r].estado === 'pronta') { ms[r].atualizada = Date.now(); await Banco.salvarMeta(ms[r]); }
+                aviso('Salvo.'); desenhar(false);
             };
             var gd = raiz.querySelector('#gDesfazer');
             gd.onclick = function () {

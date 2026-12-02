@@ -178,6 +178,15 @@ class Copias(private val activity: MainActivity, private val web: WebView) {
                 .put("atualizada", atualizada)
                 .put("estado", "pronta")
                 .put("origem", "claude")
+            // tipo de material e grupo (capítulos de um livro, aulas de um curso…)
+            a.optString("tipoMaterial").takeIf { it.matches(Regex("^[a-z]{1,20}$")) }?.let { meta.put("tipoMaterial", it) }
+            a.optString("parte").takeIf { it.isNotBlank() }?.let { meta.put("parte", it.take(120)) }
+            a.optInt("ordem", 0).takeIf { it > 0 }?.let { meta.put("ordem", it) }
+            a.optJSONObject("grupo")?.let { g ->
+                if (g.optString("id").isNotBlank()) meta.put("grupo", JSONObject()
+                    .put("id", g.optString("id").take(40)).put("titulo", g.optString("titulo").take(120))
+                    .put("autor", g.optString("autor").take(120)).put("tipoMaterial", g.optString("tipoMaterial").take(20)))
+            }
             metaArq.writeText(meta.toString())
             n++
         }
@@ -196,11 +205,11 @@ class Copias(private val activity: MainActivity, private val web: WebView) {
                 if (!aulaArq.exists()) return@forEach
                 val aula = JSONObject(aulaArq.readText())
                 File(p, "dossie.md").takeIf { it.exists() }?.let { aula.put("material", it.readText()) }
-                aulas.put(
-                    JSONObject().put("id", meta.optString("id")).put("titulo", meta.optString("titulo"))
-                        .put("nome", meta.optString("nome")).put("criada", meta.optLong("criada"))
-                        .put("atualizada", meta.optLong("atualizada", meta.optLong("criada"))).put("aula", aula)
-                )
+                val item = JSONObject().put("id", meta.optString("id")).put("titulo", meta.optString("titulo"))
+                    .put("nome", meta.optString("nome")).put("criada", meta.optLong("criada"))
+                    .put("atualizada", meta.optLong("atualizada", meta.optLong("criada"))).put("aula", aula)
+                for (k in listOf("tipoMaterial", "parte", "ordem", "grupo")) if (meta.has(k)) item.put(k, meta.get(k))
+                aulas.put(item)
             } catch (_: Exception) { }
         }
         return JSONObject().put("formato", "professor-de-politica").put("versao", 1)

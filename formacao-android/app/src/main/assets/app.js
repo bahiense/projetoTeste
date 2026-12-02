@@ -148,7 +148,11 @@
                         'para estudar quando quiser, mesmo sem internet.</p></div>';
                 }
                 html += listaAgrupada(lista);
+                if (lista.some(function (m) { return m.estado === 'pronta'; }))
+                    html += '<p></p><button class="botao largo" id="organizarTudo">🗂️ Organizar em grupos</button>';
                 raiz.innerHTML = html;
+                var org = raiz.querySelector('#organizarTudo');
+                if (org) org.onclick = function () { ir(telaOrganizar(null)); };
                 ao(raiz, '[data-grupo]', function (n) { ir(telaGrupo(n.dataset.grupo)); });
                 var nova = raiz.querySelector('#nova');
                 if (nova) nova.onclick = function () { N.escolherPdf(); };
@@ -171,7 +175,8 @@
         ['documento', '📜', 'Documento', 'Documento', 'documentos'], ['assunto', '💭', 'Assunto', 'Lição', 'lições'],
         ['outro', '🗂️', 'Outros', 'Parte', 'partes']
     ];
-    function tipoDe(id) { return TIPOS.filter(function (t) { return t[0] === id; })[0] || TIPOS[TIPOS.length - 1]; }
+    var TIPO_PADRAO = 'outro';   // lições sem tipo (as de antes)
+    function tipoDe(id) { id = id || TIPO_PADRAO; return TIPOS.filter(function (t) { return t[0] === id; })[0] || TIPOS[TIPOS.length - 1]; }
     function grupoId(m) { return m.grupo && m.grupo.id ? m.grupo.id : ''; }
     function ordenarParte(a, b) { return ((a.ordem || 1e9) - (b.ordem || 1e9)) || ((a.criada || 0) - (b.criada || 0)); }
 
@@ -199,20 +204,192 @@
         return html;
     }
 
-    function telaGrupo(gid) {
-        var lista = JSON.parse(N.listar()).filter(function (m) { return grupoId(m) === gid && m.estado === 'pronta'; }).sort(ordenarParte);
-        var g = lista.length ? lista[0].grupo : { titulo: 'Grupo' };
+    /* ---------- Organizar: tudo aqui fica gravado no meta.json de cada lição ---------- */
+    function todas() { return JSON.parse(N.listar()); }
+    function membros(gid) { return todas().filter(function (m) { return grupoId(m) === gid && m.estado === 'pronta'; }).sort(ordenarParte); }
+    function gruposDoTipo(tipo) {
+        var vistos = {}, out = [];
+        todas().forEach(function (m) {
+            var g = m.grupo;
+            if (g && g.id && !vistos[g.id] && tipoDe(g.tipoMaterial || m.tipoMaterial)[0] === tipo) { vistos[g.id] = 1; out.push(g); }
+        });
+        return out;
+    }
+    function rotuloParteApp(m) { return m.parte || tipoDe(m.tipoMaterial)[3] + (m.ordem ? ' ' + m.ordem : ''); }
+    function gravarOrg(m) {
+        N.organizar(m.id, JSON.stringify({ tipoMaterial: m.tipoMaterial || '', parte: m.parte || '', ordem: m.ordem || 0, grupo: m.grupo || null }));
+    }
+    /* Numera de novo; "Capítulo 3" acompanha o número, um nome dado pela pessoa só troca o número do começo. */
+    function renumerar(lista, tipo, trocarPalavra) {
+        var t = tipoDe(tipo), palavras = TIPOS.map(function (x) { return x[3]; });
+        lista.forEach(function (m, i) {
+            var n = i + 1, p = m.parte || '', mm = p.match(/^(\S+) (\d+)(.*)$/);
+            if (!p) p = t[3] + ' ' + n;
+            else if (mm && palavras.indexOf(mm[1]) >= 0) p = (trocarPalavra ? t[3] : mm[1]) + ' ' + n + mm[3];
+            m.ordem = n; m.parte = p; m.tipoMaterial = tipo;
+            gravarOrg(m);
+        });
+    }
+    function organizarLote(ids, tipo, grupo) {
+        var ms = todas().filter(function (m) { return ids.indexOf(m.id) >= 0; }).sort(function (a, b) { return (a.criada || 0) - (b.criada || 0); });
+        var antigos = {};
+        ms.forEach(function (m) {
+            if (grupoId(m) && (!grupo || grupoId(m) !== grupo.id)) antigos[grupoId(m)] = m.grupo;
+            m.tipoMaterial = tipo;
+            if (!grupo) { m.grupo = null; m.parte = ''; m.ordem = 0; }
+            else if (grupoId(m) !== grupo.id) { m.grupo = grupo; m.parte = ''; m.ordem = 0; }
+            gravarOrg(m);
+        });
+        if (grupo) {
+            var ja = membros(grupo.id).filter(function (m) { return ids.indexOf(m.id) < 0; });
+            renumerar(ja.concat(membros(grupo.id).filter(function (m) { return ids.indexOf(m.id) >= 0; }).sort(function (a, b) { return (a.criada || 0) - (b.criada || 0); })), tipo);
+        }
+        Object.keys(antigos).forEach(function (g) { var ms2 = membros(g); if (ms2.length) renumerar(ms2, ms2[0].tipoMaterial); });
+        aviso(ms.length === 1 ? 'Lição organizada.' : ms.length + ' lições organizadas.');
+        pilha = [telaInicio()]; if (grupo) pilha.push(telaGrupo(grupo.id)); desenhar(true);
+    }
+
+    /* Passo 1: que tipo de material é. */
+    function telaTipoMaterial(ids) {
         return {
-            titulo: g.titulo,
+            titulo: ids.length === 1 ? 'Mudar tipo ou grupo' : 'Organizar ' + ids.length + ' lições',
             desenhar: function (raiz) {
-                var membros = JSON.parse(N.listar()).filter(function (m) { return grupoId(m) === gid && m.estado === 'pronta'; }).sort(ordenarParte);
-                var t = tipoDe(g.tipoMaterial);
+                var atual = (todas().filter(function (m) { return m.id === ids[0]; })[0] || {}).tipoMaterial;
+                raiz.innerHTML = '<h2 style="margin-top:0">Que tipo de material é?</h2><div class="pilha" style="gap:8px">' + TIPOS.map(function (t) {
+                    return '<button class="botao largo" style="text-align:left' + (tipoDe(atual)[0] === t[0] ? ';border-color:var(--ouro)' : '') + '" data-mat="' + t[0] + '">' + t[1] + ' ' + esc(t[2]) + '</button>';
+                }).join('') + '</div>';
+                ao(raiz, '[data-mat]', function (n) { ir(telaAgrupar(ids, n.dataset.mat)); });
+            }
+        };
+    }
+    /* Passo 2: em que grupo. */
+    function telaAgrupar(ids, tipo) {
+        var t = tipoDe(tipo), escolha = '';
+        return {
+            titulo: t[1] + ' ' + t[2],
+            desenhar: function (raiz) {
+                var gs = gruposDoTipo(tipo);
+                function opc(v, tit, sub) {
+                    return '<label class="alternativa" style="display:flex;gap:10px;align-items:flex-start"><input type="radio" name="grupo" value="' + esc(v) + '"' + (escolha === v ? ' checked' : '') + ' style="margin-top:4px">' +
+                        '<span><b>' + esc(tit) + '</b>' + (sub ? '<br><span class="fraco peq">' + esc(sub) + '</span>' : '') + '</span></label>';
+                }
+                raiz.innerHTML = '<h2 style="margin-top:0">Em que grupo?</h2><p class="fraco peq">As lições entram em ordem, depois das que já estão no grupo. Depois dá para reordenar.</p>' +
+                    '<div class="pilha" style="gap:8px">' + gs.map(function (g) { return opc(g.id, g.titulo, [g.autor, membros(g.id).length + ' ' + t[4]].filter(Boolean).join(' · ')); }).join('') +
+                    opc('novo', '＋ Criar um grupo novo', 'Ex.: o livro, o curso, a série') + opc('avulsa', 'Nenhum: deixar avulsa', '') + '</div>' +
+                    '<div id="novoGrupo" class="cartao" hidden style="margin-top:10px"><span class="rotulo">Nome</span><input type="text" id="gT"><p></p>' +
+                    '<span class="rotulo">Autor, professor ou origem (opcional)</span><input type="text" id="gA"></div>' +
+                    '<p></p><button class="botao principal largo" id="seguir">Guardar</button>';
+                raiz.querySelectorAll('input[name=grupo]').forEach(function (i) {
+                    i.onchange = function () { escolha = i.value; raiz.querySelector('#novoGrupo').hidden = escolha !== 'novo'; };
+                });
+                raiz.querySelector('#seguir').onclick = function () {
+                    if (!escolha) { aviso('Escolha uma das opções.'); return; }
+                    if (escolha === 'avulsa') { organizarLote(ids, tipo, null); return; }
+                    var g;
+                    if (escolha === 'novo') {
+                        var tit = raiz.querySelector('#gT').value.trim();
+                        if (!tit) { aviso('Escreva o nome do grupo.'); return; }
+                        g = { id: 'g' + Date.now().toString(36), titulo: tit.slice(0, 120), autor: raiz.querySelector('#gA').value.trim().slice(0, 120), tipoMaterial: tipo };
+                    } else g = gs.filter(function (x) { return x.id === escolha; })[0];
+                    organizarLote(ids, tipo, g);
+                };
+            }
+        };
+    }
+
+    /* Marcar lições prontas e pô-las num grupo. Com `destino`, traz direto para aquele grupo. */
+    function telaOrganizar(destino) {
+        var marcadas = {};
+        return {
+            titulo: destino ? 'Trazer lições' : 'Organizar em grupos',
+            desenhar: function (raiz) {
+                var lista = todas().filter(function (m) { return m.estado === 'pronta' && (!destino || grupoId(m) !== destino); })
+                    .sort(function (a, b) { return grupoId(a) === grupoId(b) ? ordenarParte(a, b) : grupoId(a) < grupoId(b) ? -1 : 1; });
+                var dg = destino ? (membros(destino)[0] || {}).grupo : null;
+                raiz.innerHTML = '<p class="fraco">' + (dg ? 'Marque as lições que fazem parte de “' + esc(dg.titulo) + '”.' :
+                    'Marque as lições que andam juntas (os capítulos de um livro, as aulas de um curso…) e escolha o grupo. Dá para mudar sempre que quiser.') + '</p>' +
+                    '<div class="pilha" style="gap:6px">' + lista.map(function (m) {
+                        return '<label class="alternativa" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-marca="' + esc(m.id) + '" style="margin-top:4px">' +
+                            '<span><b>' + esc(m.titulo) + '</b><br><span class="fraco peq">' + (grupoId(m) ? esc(rotuloParteApp(m) + ' · ' + m.grupo.titulo) : tipoDe(m.tipoMaterial)[1] + ' avulsa') + '</span></span></label>';
+                    }).join('') + '</div>' +
+                    '<div id="acoes" hidden style="position:sticky;bottom:0;background:var(--fundo);padding:10px 0;border-top:1px solid var(--linha);margin-top:12px">' +
+                    '<div class="peq" id="quantas"></div><div class="botoes">' +
+                    (dg ? '<button class="botao principal" id="paraCa">Trazer para cá</button>'
+                        : '<button class="botao principal" id="porGrupo">Pôr num grupo ou mudar o tipo</button><button class="botao" id="soltar">Deixar avulsas</button>') + '</div></div>';
+                function ids() { return Object.keys(marcadas); }
+                function contar() { var n = ids().length; raiz.querySelector('#acoes').hidden = !n; raiz.querySelector('#quantas').textContent = n === 1 ? '1 lição marcada' : n + ' lições marcadas'; }
+                raiz.querySelectorAll('[data-marca]').forEach(function (c) {
+                    c.onchange = function () { if (c.checked) marcadas[c.dataset.marca] = 1; else delete marcadas[c.dataset.marca]; contar(); };
+                });
+                if (dg) raiz.querySelector('#paraCa').onclick = function () { organizarLote(ids(), dg.tipoMaterial || membros(destino)[0].tipoMaterial, dg); };
+                else {
+                    raiz.querySelector('#porGrupo').onclick = function () { ir(telaTipoMaterial(ids())); };
+                    raiz.querySelector('#soltar').onclick = function () {
+                        var m0 = todas().filter(function (m) { return m.id === ids()[0]; })[0];
+                        organizarLote(ids(), tipoDe(m0 && m0.tipoMaterial)[0], null);
+                    };
+                }
+            }
+        };
+    }
+
+    function telaGrupo(gid) {
+        var ini = membros(gid);
+        return {
+            get titulo() { var x = membros(gid); return x.length ? x[0].grupo.titulo : 'Grupo'; },
+            desenhar: function (raiz) {
+                var ms = membros(gid);
+                if (!ms.length) { voltar(); return; }
+                var g = ms[0].grupo, t = tipoDe(g.tipoMaterial || ms[0].tipoMaterial);
                 raiz.innerHTML = '<div class="cartao"><span class="rotulo">' + t[1] + ' ' + esc(t[2]) + '</span><h2 style="margin:2px 0">' + esc(g.titulo) + '</h2>' +
                     (g.autor ? '<div class="fraco">' + esc(g.autor) + '</div>' : '') + '</div><p></p>' +
-                    membros.map(function (m) { return cartaoLicao(m); }).join('') +
-                    '<p class="fraco peq">Os próximos ' + t[4] + ' são preparados no Formação do Pensador, dentro do Claude, e chegam aqui pelo arquivo de cópia.</p>';
+                    ms.map(function (m) { return cartaoLicao(m); }).join('') +
+                    '<details class="cartao"' + (telaGrupo.aberto === gid ? ' open' : '') + '><summary class="rotulo">Editar este grupo</summary>' +
+                    '<span class="rotulo">Nome</span><input type="text" id="gT" value="' + esc(g.titulo) + '"><p></p>' +
+                    '<span class="rotulo">Autor, professor ou origem</span><input type="text" id="gA" value="' + esc(g.autor || '') + '"><p></p>' +
+                    '<span class="rotulo">Tipo</span><select id="gTipo" style="width:100%;padding:10px;background:var(--cartao2);color:var(--texto);border:1px solid var(--linha);border-radius:10px">' +
+                    TIPOS.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === t[0] ? ' selected' : '') + '>' + x[1] + ' ' + esc(x[2]) + '</option>'; }).join('') + '</select><p></p>' +
+                    (ms.length > 1 ? '<span class="rotulo">Ordem</span>' + ms.map(function (m, k) {
+                        return '<div style="display:flex;gap:6px;align-items:center;border:1px solid var(--linha);border-radius:10px;padding:4px 4px 4px 10px;margin-bottom:6px">' +
+                            '<span class="peq" style="flex:1;min-width:0"><b>' + esc(rotuloParteApp(m)) + '</b> · ' + esc(m.titulo) + '</span>' +
+                            '<button class="icone" data-subir="' + k + '"' + (k ? '' : ' disabled style="opacity:.3"') + '>↑</button>' +
+                            '<button class="icone" data-descer="' + k + '"' + (k < ms.length - 1 ? '' : ' disabled style="opacity:.3"') + '>↓</button>' +
+                            '<button class="icone" data-tirar="' + esc(m.id) + '">×</button></div>';
+                    }).join('') : '') +
+                    '<div class="botoes"><button class="botao principal" id="gSalvar">Salvar</button><button class="botao perigo" id="gDesfazer">Desfazer o grupo</button></div>' +
+                    '<p class="fraco peq">Desfazer o grupo não apaga nenhuma lição: elas ficam avulsas.</p></details>' +
+                    '<button class="botao largo" id="trazer">Trazer para cá lições que já estão prontas</button>' +
+                    '<p class="fraco peq">O que você organiza aqui fica no celular. Se a mesma aula chegar de novo do Claude, vale a organização de lá.</p>';
+                var det = raiz.querySelector('details');
+                det.ontoggle = function () { telaGrupo.aberto = det.open ? gid : null; };
                 ao(raiz, '[data-abrir]', function (n) { abrirAula(n.dataset.abrir); });
                 ao(raiz, '[data-menu]', function (n, ev) { ev.stopPropagation(); ir(telaMenuLicao(n.dataset.menu)); });
+                function mover(k, d) { var l = ms.slice(), x = l[k]; l.splice(k, 1); l.splice(k + d, 0, x); renumerar(l, t[0]); desenhar(false); }
+                ao(raiz, '[data-subir]', function (n) { mover(+n.dataset.subir, -1); });
+                ao(raiz, '[data-descer]', function (n) { mover(+n.dataset.descer, 1); });
+                ao(raiz, '[data-tirar]', function (n) {
+                    confirmar(n, '?', function () {
+                        var m = ms.filter(function (x) { return x.id === n.dataset.tirar; })[0];
+                        m.grupo = null; m.parte = ''; m.ordem = 0; gravarOrg(m);
+                        var resto = membros(gid); if (resto.length) renumerar(resto, t[0]);
+                        aviso('“' + m.titulo + '” agora está avulsa.'); desenhar(false);
+                    });
+                });
+                raiz.querySelector('#trazer').onclick = function () { ir(telaOrganizar(gid)); };
+                raiz.querySelector('#gSalvar').onclick = function () {
+                    var novoTipo = raiz.querySelector('#gTipo').value;
+                    var ng = { id: gid, titulo: raiz.querySelector('#gT').value.trim().slice(0, 120) || g.titulo, autor: raiz.querySelector('#gA').value.trim().slice(0, 120), tipoMaterial: novoTipo };
+                    ms.forEach(function (m) { m.grupo = ng; });
+                    renumerar(ms, novoTipo, novoTipo !== t[0]);
+                    aviso('Salvo.'); desenhar(false);
+                };
+                var gd = raiz.querySelector('#gDesfazer');
+                gd.onclick = function () {
+                    confirmar(gd, 'Toque de novo para confirmar', function () {
+                        ms.forEach(function (m) { m.grupo = null; m.parte = ''; m.ordem = 0; gravarOrg(m); });
+                        voltar();
+                    });
+                };
             }
         };
     }
@@ -267,6 +444,9 @@
                     '<div class="cartao"><span class="rotulo">Nome da lição</span>' +
                     '<input type="text" id="nome" value="' + esc(m.titulo) + '">' +
                     '<div class="botoes"><button class="botao" id="renomear">Salvar nome</button></div></div>' +
+                    (m.estado === 'pronta' ? '<div class="cartao"><span class="rotulo">Tipo e grupo</span><p class="peq" style="margin:0 0 8px">' + tipoDe(m.tipoMaterial)[1] + ' ' + esc(tipoDe(m.tipoMaterial)[2]) +
+                        (grupoId(m) ? ' · ' + esc(rotuloParteApp(m)) + ' de “' + esc(m.grupo.titulo) + '”' : ' · avulsa') + '</p>' +
+                        '<button class="botao" id="organizar">Mudar tipo ou grupo</button></div>' : '') +
                     '<button class="botao largo" id="pdf">Abrir o PDF original</button><p></p>' +
                     (m.estado === 'pronta' ? '<button class="botao largo" id="refazer">Preparar a aula de novo</button>' +
                         '<p class="fraco peq">Refaz a aula do zero (com nova pesquisa). Gasta créditos de novo.</p>' : '') +
@@ -276,6 +456,8 @@
                     aviso('Nome salvo.'); voltar();
                 };
                 raiz.querySelector('#pdf').onclick = function () { N.abrirPdf(id); };
+                var og = raiz.querySelector('#organizar');
+                if (og) og.onclick = function () { ir(telaTipoMaterial([id])); };
                 var r = raiz.querySelector('#refazer');
                 if (r) r.onclick = function () {
                     if (!N.temChave()) { aviso('Para refazer pelo app é preciso a chave da API (Ajustes). Ou prepare de novo no Claude.', 7000); return; }

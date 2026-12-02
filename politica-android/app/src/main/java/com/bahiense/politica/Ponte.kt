@@ -143,6 +143,23 @@ class Ponte(private val activity: MainActivity, private val web: WebView) {
         salvarMeta(id, m.put("titulo", titulo.trim().take(120)))
     }
 
+    /** Tipo de material e grupo (capítulo de um livro, aula de um curso…), organizados no celular. */
+    @JavascriptInterface
+    fun organizar(id: String, json: String) {
+        val m = lerMeta(id) ?: return
+        val o = try { JSONObject(json) } catch (e: Exception) { return }
+        for (k in listOf("tipoMaterial", "parte", "ordem", "grupo")) m.remove(k)
+        o.optString("tipoMaterial").takeIf { it.matches(Regex("^[a-z]{1,20}$")) }?.let { m.put("tipoMaterial", it) }
+        o.optString("parte").takeIf { it.isNotBlank() }?.let { m.put("parte", it.take(120)) }
+        o.optInt("ordem", 0).takeIf { it > 0 }?.let { m.put("ordem", it) }
+        o.optJSONObject("grupo")?.let { g ->
+            if (g.optString("id").isNotBlank()) m.put("grupo", JSONObject()
+                .put("id", g.optString("id").take(40)).put("titulo", g.optString("titulo").take(120))
+                .put("autor", g.optString("autor").take(120)).put("tipoMaterial", g.optString("tipoMaterial").take(20)))
+        }
+        salvarMeta(id, m)
+    }
+
     @JavascriptInterface
     fun apagar(id: String) {
         if (!valido(id)) return
