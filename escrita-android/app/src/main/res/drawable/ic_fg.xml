@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- uma folha de papel e uma pena, dentro da zona segura -->
+    <path android:fillColor="#FFFDF8" android:pathData="M34,32 h30 l10,10 v34 h-40 Z" />
+    <path android:fillColor="#D9D1C1" android:pathData="M64,32 v10 h10 Z" />
+    <path android:fillColor="#9CC2EA" android:pathData="M40,50 h26 v2.5 h-26 Z M40,57 h26 v2.5 h-26 Z M40,64 h18 v2.5 h-18 Z" />
+    <path android:fillColor="#E3A27C" android:pathData="M80,26 C70,30 60,44 55,60 L58,61 C64,46 72,36 80,26 Z" />
+    <path android:fillColor="#9A4A24" android:pathData="M55,60 L53,67 L58,61 Z" />
+</vector>
