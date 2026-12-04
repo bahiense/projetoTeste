@@ -97,7 +97,7 @@ class Ponte(private val activity: MainActivity, private val web: WebView) {
         principal.post {
             val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Oficina do Escritor", texto))
-            chamar("__aviso", JSONObject().put("texto", "Texto copiado. No Claude, cole em Minha pasta → Novo texto (ou em Reescrever)."))
+            chamar("__aviso", JSONObject().put("texto", "Texto copiado. Agora toque em Abrir a Oficina no Claude e, lá, em 📱 Colar texto escrito no celular."))
         }
     }
 

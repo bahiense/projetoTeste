@@ -1867,6 +1867,7 @@ function abaCurso(raiz) {
         '<div class="botoes"><button class="botao principal" id="novaDoMes">＋ Nova aula desta disciplina</button><button class="botao" id="abrirDoMes">Abrir a disciplina</button></div></div>';
     var doMes = cAtual ? membrosDe(cAtual.id).filter(function (m) { return m.estado === 'pronta'; }) : [];
     if (doMes.length) html += '<span class="rotulo">Aulas desta disciplina</span>' + doMes.map(function (m) { return cartaoLicao(m); }).join('');
+    html += '<button class="botao largo" id="colarCel">📱 Colar texto escrito no celular</button>';
     html += '<button class="botao largo" id="nova">＋ Outro estudo (obra de ficção, livro de ofício, fé e arte, vídeo, tema…)</button>';
     var preparo = Banco.metas.filter(function (m) { return m.estado !== 'pronta'; });
     if (preparo.length) html += '<span class="rotulo latao" style="margin-top:4px">Em preparo</span>' + preparo.map(function (m) { return cartaoLicao(m); }).join('');
@@ -1890,6 +1891,7 @@ function abaCurso(raiz) {
     var am = raiz.querySelector('#abrirDoMes');
     if (am) am.onclick = function () { ir(telaGrupo(cAtual.id)); };
     raiz.querySelector('#nova').onclick = function () { novoEstudo = {}; ir(telaMaterial(null)); };
+    raiz.querySelector('#colarCel').onclick = function () { ir(telaColar()); };
     ao(raiz, '[data-filtro]', function (n) { filtroInicio = n.dataset.filtro; desenhar(false); });
     ao(raiz, '[data-grupo]', function (n) { ir(telaGrupo(n.dataset.grupo)); });
     var org = raiz.querySelector('#organizarTudo');
@@ -3215,7 +3217,7 @@ function abaPasta(raiz) {
         return filtroPasta === 'todos' || (filtroPasta === 'rascunho' ? t.estado !== 'final' : filtroPasta === 'final' ? t.estado === 'final' : t.disciplina === filtroPasta);
     });
     var html = '<div class="pilha"><p class="fraco" style="margin:0">Tudo o que você escreve no curso fica aqui, para sempre: cada versão, cada leitura crítica do professor e cada escaleta reversa. É a sua “pasta de textos, escritos e reescritos”.</p>' +
-        '<button class="botao principal largo" id="novoTexto">＋ Novo texto</button>';
+        '<div class="botoes"><button class="botao principal" id="novoTexto">＋ Novo texto</button><button class="botao" id="colar">📱 Colar texto do celular</button></div>';
     if (ts.length) html += '<div class="filtros">' + filtros.map(function (f) {
         return '<button class="filtro' + (filtroPasta === f.id ? ' ativo' : '') + '" data-fp="' + esc(f.id) + '">' + esc(f.nome) + '</button>';
     }).join('') + '</div>';
@@ -3229,6 +3231,7 @@ function abaPasta(raiz) {
     html += cartaoCopias(Banco.metas.filter(function (m) { return m.estado === 'pronta'; })) + '</div>';
     raiz.innerHTML = html;
     raiz.querySelector('#novoTexto').onclick = function () { ir(telaNovoTexto({})); };
+    raiz.querySelector('#colar').onclick = function () { ir(telaColar()); };
     ao(raiz, '[data-fp]', function (n) { filtroPasta = n.dataset.fp; desenhar(false); });
     ao(raiz, '[data-texto]', function (n) { ir(telaTexto(n.dataset.texto)); });
     ligarCopias(raiz, Banco.metas.filter(function (m) { return m.estado === 'pronta'; }));
@@ -3276,7 +3279,9 @@ function telaNovoTexto(pre) {
                 }, function (e) { bp.disabled = false; bp.textContent = 'Tentar de novo'; aviso(traduzirErro(e), 7000); });
             };
             async function guardar(ler) {
-                var texto = $t.value.trim();
+                var doCel = await guardarDoCelular($t.value, ler);
+                if (doCel) { try { localStorage.removeItem(chaveRasc); } catch (e) {} trocar(doCel); return; }
+                var texto = semEtiqueta($t.value).trim();
                 if (contarPalavras(texto) < 5) { aviso('Escreva (ou cole) o texto primeiro.'); return; }
                 var id = await criarTexto({ titulo: st.titulo.trim() || (st.proposta && st.proposta.titulo) || texto.split('\n')[0].slice(0, 60), genero: st.genero,
                     disciplina: st.disciplina, origem: st.origem, proposta: st.proposta, texto: texto });
@@ -3289,6 +3294,92 @@ function telaNovoTexto(pre) {
         }
     };
     return tela;
+}
+
+/* =========================================================
+   Textos que vêm do app do celular. O app copia o rascunho com uma
+   etiqueta na primeira linha, assim:
+     [Oficina do Escritor | aula:<id> | exercicio:mod3]   (um exercício)
+     [Oficina do Escritor | texto:<id>]                   (nova versão de um texto da pasta)
+   seguida de duas linhas de explicação, "---" e o texto. Colado aqui
+   (em qualquer caixa de texto), o texto vai sozinho para o lugar certo.
+   ========================================================= */
+function lerEtiqueta(bruto) {
+    var t = String(bruto || '').replace(/\r/g, '').replace(/^\s+/, '');
+    var r = t.match(/^\[Oficina do Escritor((?:\s*\|\s*[a-z]+:[A-Za-z0-9_-]+)+)\s*\][^\n]*\n([\s\S]*)$/);
+    if (!r) return null;
+    var campos = {};
+    r[1].split('|').forEach(function (p) { var kv = p.trim().split(':'); if (kv.length === 2) campos[kv[0]] = kv[1]; });
+    var corpo = r[2], sep = corpo.search(/^---\s*$/m);
+    if (sep >= 0) corpo = corpo.slice(sep).replace(/^---\s*\n?/, '');
+    campos.corpo = corpo.trim();
+    return campos;
+}
+function semEtiqueta(t) { var e = lerEtiqueta(t); return e ? e.corpo : t; }
+
+/* Guarda um texto colado do celular no lugar certo. Devolve a tela do texto, ou null. */
+async function guardarDoCelular(bruto, ler) {
+    var e = lerEtiqueta(bruto);
+    if (!e || contarPalavras(e.corpo) < 5) return null;
+    if (e.texto && Banco.texto(e.texto)) {
+        var c = await conteudoTexto(e.texto), ult = c.versoes[c.versoes.length - 1];
+        if (ult && ult.texto.trim() === e.corpo) { aviso('Esse texto já é a última versão de “' + Banco.texto(e.texto).titulo + '”.'); return telaTexto(e.texto); }
+        var n = await novaVersao(e.texto, e.corpo);
+        aviso('Guardado como versão ' + n + ' de “' + Banco.texto(e.texto).titulo + '”.', 5000);
+        return telaTexto(e.texto, { autoLeitura: ler });
+    }
+    if (e.aula && e.exercicio && Banco.meta(e.aula)) {
+        var d = null;
+        try { d = await lerAula(e.aula); } catch (x) {}
+        var ex = null, rot = '';
+        if (d && e.exercicio === 'projeto') { ex = d.projeto; rot = 'Projeto da semana'; }
+        var mi = /^mod(\d+)$/.exec(e.exercicio);
+        if (d && mi && d.modulos[+mi[1]]) { ex = d.modulos[+mi[1]].exercicio; rot = 'Exercício'; }
+        var li = /^leit(\d+)$/.exec(e.exercicio);
+        if (d && li && lista(d.oficina_leitura)[+li[1]]) { var l = d.oficina_leitura[+li[1]]; ex = { titulo: 'Imitação: ' + l.autor, proposta: l.para_experimentar, restricoes: [], criterios: [] }; rot = 'Imitação'; }
+        if (d && ex) {
+            var m = Banco.meta(e.aula);
+            var id = await criarTexto({ titulo: ex.titulo || rot, genero: e.exercicio === 'projeto' ? 'Conto' : 'Exercício', disciplina: disciplinaDaAula(m),
+                origem: { aula: e.aula, chave: e.exercicio, rotulo: rot + ' · ' + d.titulo }, proposta: ex, texto: e.corpo });
+            aviso('Guardado na pasta, no exercício “' + (ex.titulo || rot) + '”.', 5000);
+            return telaTexto(id, { autoLeitura: ler });
+        }
+    }
+    return null;
+}
+
+/* Colar o que foi escrito no app do celular. */
+function telaColar() {
+    return {
+        titulo: 'Colar texto do celular',
+        desenhar: function (raiz) {
+            raiz.innerHTML = '<h2>Colar texto do celular</h2><div class="pilha">' +
+                '<p class="fraco" style="margin:0">No app Oficina do Escritor, toque em <b>Copiar para o Claude</b>. Depois cole aqui embaixo (toque e segure na caixa → Colar). ' +
+                'O texto vem com uma etiqueta que diz de que aula e de que exercício ele é: ele vai sozinho para o lugar certo na sua pasta.</p>' +
+                '<textarea id="tTexto" class="manuscrito-ed" placeholder="Cole aqui"></textarea><div class="contador" id="cont"></div>' +
+                '<div class="botoes"><button class="botao" id="guardar">Guardar na pasta</button><button class="botao principal" id="guardarLer">Guardar e pedir leitura crítica</button></div></div>';
+            var $t = raiz.querySelector('#tTexto'), $c = raiz.querySelector('#cont');
+            function contar() {
+                var e = lerEtiqueta($t.value);
+                $c.textContent = contarPalavras(semEtiqueta($t.value)) + ' palavras' + (e ? (e.texto && Banco.texto(e.texto) ? ' · nova versão de “' + Banco.texto(e.texto).titulo + '”' :
+                    e.aula && Banco.meta(e.aula) ? ' · exercício da aula “' + Banco.meta(e.aula).titulo + '”' : ' · a aula desse texto não está nesta conta: vai como texto livre') : '');
+            }
+            $t.oninput = contar; contar();
+            async function guardar(ler) {
+                var bruto = $t.value;
+                if (contarPalavras(semEtiqueta(bruto)) < 5) { aviso('Cole o texto primeiro.'); return; }
+                var tela = await guardarDoCelular(bruto, ler);
+                if (!tela) {
+                    var corpo = semEtiqueta(bruto).trim();
+                    var id = await criarTexto({ titulo: corpo.split('\n')[0].slice(0, 60), genero: 'Conto', texto: corpo, origem: { rotulo: 'Do celular' } });
+                    tela = telaTexto(id, { autoLeitura: ler });
+                }
+                trocar(tela);
+            }
+            raiz.querySelector('#guardar').onclick = function () { guardar(false); };
+            raiz.querySelector('#guardarLer').onclick = function () { guardar(true); };
+        }
+    };
 }
 
 async function pedirProposta(foco, disciplina, genero) {
@@ -3476,7 +3567,7 @@ function telaReescrever(id) {
             contar();
             $t.oninput = function () { gravarLocal(chave, $t.value); contar(); };
             async function guardar(ler) {
-                var texto = $t.value.trim();
+                var texto = semEtiqueta($t.value).trim();
                 if (contarPalavras(texto) < 5) { aviso('O texto está vazio.'); return; }
                 if (texto === ult.texto.trim()) { aviso('Ainda não há mudança em relação à versão ' + ult.n + '.'); return; }
                 await novaVersao(id, texto);
@@ -3565,7 +3656,7 @@ function telaExercicio(aula, chave, ex, rotulo) {
             contar();
             $t.oninput = function () { gravarLocal(chaveRasc, $t.value); contar(); };
             async function guardar(ler) {
-                var texto = $t.value.trim();
+                var texto = semEtiqueta($t.value).trim();
                 if (contarPalavras(texto) < 5) { aviso('Escreva o texto primeiro.'); return; }
                 var m = Banco.meta(aula.id) || {};
                 var id = await criarTexto({ titulo: ex.titulo || rotulo, genero: chave === 'projeto' ? 'Conto' : 'Exercício', disciplina: disciplinaDaAula(m),

@@ -248,27 +248,42 @@
                     (corr.nota !== null && corr.nota !== undefined ? '<span class="nota">' + notaTxt(corr.nota) + '</span>' : '') + '</div>' + md(corr.texto) + '</div>';
                 if (esca) html += '<details class="cartao texto"><summary>Escaleta reversa da versão ' + v.n + '</summary><div style="margin-top:10px">' + md(esca.texto) + '</div></details>';
                 html += '<details class="cartao"' + (ler(chave, '') ? ' open' : '') + '><summary>✍️ Rascunhar a próxima versão aqui no celular</summary>' +
-                    '<p class="fraco peq">O rascunho fica guardado neste celular. Quando terminar, copie e cole no Claude: Minha pasta → este texto → Reescrever.</p>' +
+                    '<p class="fraco peq">O rascunho fica guardado neste celular. Quando terminar:</p>' + PASSOS +
                     '<textarea id="rasc" class="manuscrito-ed">' + esc(ler(chave, '') || vs[vs.length - 1].texto) + '</textarea><p class="fraco peq" id="cont"></p>' +
-                    '<div class="botoes"><button class="botao principal" id="copiar">Copiar para o Claude</button><button class="botao" id="enviar">Enviar…</button></div></details>' +
-                    '<p></p><a class="botao largo" href="' + NO_CLAUDE + '">Pedir leitura crítica no Claude ›</a>';
+                    BOTOES_RASC + '</details>';
                 raiz.innerHTML = html;
                 ao(raiz, '[data-ver]', function (n) { verSel = +n.dataset.ver; desenhar(false); });
                 raiz.querySelector('#ouvirTexto').onclick = function () { Leitor.lerTexto(t.titulo + ', versão ' + v.n, v.texto); };
-                ligarRascunho(raiz, chave, t.titulo);
+                ligarRascunho(raiz, chave, t.titulo, etiqueta('texto:' + id, 'Nova versão do texto "' + t.titulo + '".'));
             }
         };
     }
 
+    /* O texto copiado leva uma etiqueta na primeira linha (de que aula e de que
+       exercício ele é, ou de que texto é a nova versão). Colado na Oficina do
+       Escritor, no Claude (📱 Colar texto escrito no celular), ele vai sozinho
+       para o lugar certo. */
+    function etiqueta(campos, descricao) {
+        return '[Oficina do Escritor | ' + campos + ']\n' + descricao + '\n' +
+            'Para guardar e receber a leitura crítica, cole na Oficina do Escritor (no Claude): ' + NO_CLAUDE + ' → 📱 Colar texto escrito no celular.\n---\n';
+    }
+    var PASSOS = '<ol class="peq" style="margin:10px 0 0;padding-left:20px">' +
+        '<li>Toque em <b>Copiar para o Claude</b>.</li>' +
+        '<li>Toque em <b>Abrir a Oficina no Claude</b> (abre o app Oficina do Escritor dentro do Claude, não uma conversa comum).</li>' +
+        '<li>Lá, toque em <b>📱 Colar texto escrito no celular</b>, cole na caixa e toque em <b>Guardar e pedir leitura crítica</b>.</li></ol>' +
+        '<p class="fraco peq">O texto copiado leva uma etiqueta que diz de onde ele é: ele cai sozinho no exercício (ou no texto) certo da sua pasta.</p>';
+    var BOTOES_RASC = '<div class="botoes"><button class="botao principal" id="copiar">Copiar para o Claude</button>' +
+        '<a class="botao" href="' + NO_CLAUDE + '">Abrir a Oficina no Claude ›</a></div><p></p><button class="botao largo" id="enviar">Enviar para outro app…</button>';
+
     /* Um rascunho escrito no celular: guardado aqui, levado ao Claude por cópia. */
-    function ligarRascunho(raiz, chave, titulo) {
+    function ligarRascunho(raiz, chave, titulo, cab) {
         var $r = raiz.querySelector('#rasc'), $c = raiz.querySelector('#cont');
         if (!$r) return;
         function contar() { if ($c) $c.textContent = contarPalavras($r.value) + ' palavras'; }
         contar();
         $r.oninput = function () { gravar(chave, $r.value); contar(); };
-        raiz.querySelector('#copiar').onclick = function () { if ($r.value.trim()) N.copiar($r.value.trim()); else aviso('O rascunho está vazio.'); };
-        raiz.querySelector('#enviar').onclick = function () { if ($r.value.trim()) N.compartilhar(titulo || 'Texto', $r.value.trim()); };
+        raiz.querySelector('#copiar').onclick = function () { if ($r.value.trim()) N.copiar((cab || '') + $r.value.trim()); else aviso('O rascunho está vazio.'); };
+        raiz.querySelector('#enviar').onclick = function () { if ($r.value.trim()) N.compartilhar(titulo || 'Texto', (cab || '') + $r.value.trim()); };
     }
 
     /* ---------- exercícios das aulas ---------- */
@@ -323,10 +338,10 @@
                     (ts.length ? '<span class="rotulo">Na sua pasta</span>' + ts.map(cartaoTexto).join('') : '') +
                     '<div class="cartao"><span class="rotulo">Rascunho no celular</span>' +
                     '<textarea id="rasc" class="manuscrito-ed" placeholder="Escreva aqui. Fica guardado neste celular, mesmo sem internet.">' + esc(ler(chaveR, '')) + '</textarea>' +
-                    '<p class="fraco peq" id="cont"></p><div class="botoes"><button class="botao principal" id="copiar">Copiar para o Claude</button><button class="botao" id="enviar">Enviar…</button></div>' +
-                    '<p class="fraco peq">No Claude, abra esta aula → ✍️ Escrever → este exercício, cole o texto e toque em <b>Guardar e pedir leitura crítica</b>.</p></div>';
+                    '<p class="fraco peq" id="cont"></p>' + BOTOES_RASC + '<p class="fraco peq" style="margin-top:12px">Quando terminar:</p>' + PASSOS + '</div>';
                 ao(raiz, '[data-texto]', function (n) { ir(telaTexto(n.dataset.texto)); });
-                ligarRascunho(raiz, chaveR, ex.titulo || rotulo);
+                ligarRascunho(raiz, chaveR, ex.titulo || rotulo, etiqueta('aula:' + aula.id + ' | exercicio:' + chave,
+                    'Exercício "' + (ex.titulo || rotulo) + '", da aula "' + aula.d.titulo + '".'));
             }
         };
     }
