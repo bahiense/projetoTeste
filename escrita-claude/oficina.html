@@ -1330,6 +1330,7 @@ async function materialParaAula(id, transc, s, andar) {
 }
 
 var ETAPAS_SIMPLES = ['Reunir o material', 'Escrever a aula essencial'];
+var ETAPAS_ANALISE = ['Ler o texto', 'Analisar com a banca'];
 
 var ETAPAS = ['Reunir o material', 'Planejar a semana', 'Escrever os módulos', 'Autores e obras', 'Vocabulário do ofício', 'Questões em aberto', 'Oficina de leitura e projeto', 'Testes, prova e revisão'];
 
@@ -1357,6 +1358,7 @@ async function preparar(id, arquivo) {
 
         /* 1. o material: escrito pelo mestre (assunto), colado (texto) ou lido do PDF */
         var transc = await Banco.ler('t-' + id);
+        if (m.analise && !(transc && transc.completo)) transc = await materialDaAnalise(id, m, s, function (t) { andar(0, t); });
         if (m.fontes && !(transc && transc.completo)) transc = await lerFontes(id, m, s, function (e, t) { andar(0, t); });
         if ((!transc || !transc.completo) && m.fonte === 'assunto') {
             andar(0, 'Reunindo o material sobre o assunto…');
@@ -1392,7 +1394,9 @@ async function preparar(id, arquivo) {
         }
         var material = await materialParaAula(id, transc, s, function (t) { andar(0, t); });
 
-        if (m.estilo === 'simples') {
+        if (m.analise) {
+            await escreverAnalise(id, s, material, function (t) { andar(1, t); });
+        } else if (m.estilo === 'simples') {
             await escreverSimples(id, s, material, function (t) { andar(1, t); });
         } else {
 
@@ -1574,7 +1578,7 @@ async function pacoteDe(ids) {
             tipoMaterial: m.tipoMaterial || tipoMatDe(m).id, colecao: m.colecao || null, parte: m.parte || '', ordem: m.ordem || null,
             grupo: c ? { id: c.id, titulo: c.titulo, autor: c.autor || '', descricao: c.descricao || '', tipoMaterial: c.tipoMaterial, criada: c.criada,
                 disciplina: c.disciplina || null, mes: c.mes || '', horas: c.horas || null } : null,
-            objetivo: m.objetivo, nivel: m.nivel, aula: d });
+            objetivo: m.objetivo, nivel: m.nivel, analise: m.analise || null, aula: d });
     }
     var textos = [];
     for (var k = 0; k < Banco.textos.length; k++) {
@@ -1633,7 +1637,8 @@ async function restaurar(arquivo) {
         if (!/^[a-z0-9]{1,20}$/.test(id) || !d || !Array.isArray(d.modulos)) continue;
         var ja = Banco.meta(id);
         if (ja && ja.estado === 'pronta' && (ja.atualizada || ja.criada) >= (a.atualizada || a.criada)) continue;
-        await Banco.gravar('a-' + id, { tipo: d.tipo || 'completa', titulo: d.titulo, subtitulo: d.subtitulo, visao_geral: d.visao_geral, roteiro: lista(d.roteiro),
+        await Banco.gravar('a-' + id, { tipo: d.tipo || 'completa', analise: d.analise || undefined, meu: d.meu || undefined, banca: d.banca || undefined, a_trabalhar: d.a_trabalhar || undefined,
+            titulo: d.titulo, subtitulo: d.subtitulo, visao_geral: d.visao_geral, roteiro: lista(d.roteiro),
             modulos: d.modulos.map(function (x) { return { titulo: x.titulo, slides: x.slides, dia: x.dia }; }),
             autores: lista(d.autores).map(function (x) { return { nome: x.nome, citado_no_pdf: x.citado_no_pdf }; }), n_modulos: d.modulos.length });
         for (var k = 0; k < d.modulos.length; k++) await Banco.gravar('mod-' + id + '-' + k, d.modulos[k]);
@@ -1650,7 +1655,7 @@ async function restaurar(arquivo) {
         await Banco.salvarMeta({ id: id, titulo: a.titulo || d.titulo, nome: a.nome || '', criada: a.criada || Date.now(),
             atualizada: a.atualizada || a.criada || Date.now(), estado: 'pronta', estilo: d.tipo || 'completa', levada: a.atualizada || a.criada,
             tipoMaterial: a.tipoMaterial || undefined, colecao: a.colecao || undefined, parte: a.parte || undefined, ordem: a.ordem || undefined,
-            objetivo: a.objetivo || undefined, nivel: a.nivel || undefined });
+            objetivo: a.objetivo || undefined, nivel: a.nivel || undefined, analise: a.analise || undefined });
         if (a.grupo && a.grupo.id && !Banco.colecao(a.grupo.id)) await Banco.salvarColecao({ id: a.grupo.id, titulo: a.grupo.titulo || 'Grupo',
             autor: a.grupo.autor || '', descricao: a.grupo.descricao || '', tipoMaterial: a.grupo.tipoMaterial || a.tipoMaterial || 'outro', criada: a.grupo.criada || Date.now(),
             disciplina: a.grupo.disciplina || undefined, mes: a.grupo.mes || undefined, horas: a.grupo.horas || undefined });
@@ -1787,7 +1792,7 @@ function listaPorTipo() {
     var html = '';
     var usados = {};
     Banco.colecoes.forEach(function (c) { if (c.tipoMaterial !== 'disciplina') usados[c.tipoMaterial] = 1; });
-    Banco.metas.forEach(function (m) { if (m.estado === 'pronta' && !(m.colecao && Banco.colecao(m.colecao))) usados[tipoMatDe(m).id] = 1; });
+    Banco.metas.forEach(function (m) { if (m.estado === 'pronta' && !m.analise && !(m.colecao && Banco.colecao(m.colecao))) usados[tipoMatDe(m).id] = 1; });
     var tipos = TIPOS_MATERIAL.filter(function (t) { return usados[t.id]; });
     if (!tipos.length) return '';
     if (filtroInicio !== 'todos' && !usados[filtroInicio]) filtroInicio = 'todos';
@@ -1798,7 +1803,7 @@ function listaPorTipo() {
     tipos.forEach(function (t) {
         if (filtroInicio !== 'todos' && filtroInicio !== t.id) return;
         var grupos = Banco.colecoes.filter(function (c) { return c.tipoMaterial === t.id; });
-        var soltas = Banco.metas.filter(function (m) { return m.estado === 'pronta' && tipoMatDe(m).id === t.id && !(m.colecao && Banco.colecao(m.colecao)); });
+        var soltas = Banco.metas.filter(function (m) { return m.estado === 'pronta' && !m.analise && tipoMatDe(m).id === t.id && !(m.colecao && Banco.colecao(m.colecao)); });
         if (!grupos.length && !soltas.length) return;
         html += '<h3 class="secao-tipo">' + t.icone + ' ' + esc(t.nome) + '</h3>';
         grupos.forEach(function (c) { html += cartaoGrupo(c); });
@@ -1847,12 +1852,13 @@ function telaInicio() {
     return {
         vivo: true,
         titulo: 'Oficina do Escritor',
-        abas: [{ id: 'curso', nome: '🎓 Curso' }, { id: 'pasta', nome: '✍️ Minha pasta' }, { id: 'leituras', nome: '🔍 Oficina de leitura' }],
+        abas: [{ id: 'curso', nome: '🎓 Curso' }, { id: 'analises', nome: '🔎 Análises' }, { id: 'pasta', nome: '✍️ Minha pasta' }, { id: 'leituras', nome: '🔍 Oficina de leitura' }],
         get aba() { return abaInicio; },
         set aba(v) { abaInicio = v; try { localStorage.setItem('esc:abaInicio', v); } catch (e) {} },
         desenhar: function (raiz) {
             if (abaInicio === 'pasta') return abaPasta(raiz);
             if (abaInicio === 'leituras') return abaLeituras(raiz);
+            if (abaInicio === 'analises') return abaAnalises(raiz);
             abaCurso(raiz);
         }
     };
@@ -1869,7 +1875,7 @@ function abaCurso(raiz) {
     if (doMes.length) html += '<span class="rotulo">Aulas desta disciplina</span>' + doMes.map(function (m) { return cartaoLicao(m); }).join('');
     html += '<button class="botao largo" id="colarCel">📱 Colar texto escrito no celular</button>';
     html += '<button class="botao largo" id="nova">＋ Outro estudo (obra de ficção, livro de ofício, fé e arte, vídeo, tema…)</button>';
-    var preparo = Banco.metas.filter(function (m) { return m.estado !== 'pronta'; });
+    var preparo = Banco.metas.filter(function (m) { return m.estado !== 'pronta' && !m.analise; });
     if (preparo.length) html += '<span class="rotulo latao" style="margin-top:4px">Em preparo</span>' + preparo.map(function (m) { return cartaoLicao(m); }).join('');
     var discs = Banco.colecoes.filter(function (c) { return c.tipoMaterial === 'disciplina'; })
         .sort(function (a, b) { return ((a.disciplina || 99) - (b.disciplina || 99)) || ((a.criada || 0) - (b.criada || 0)); });
@@ -1955,7 +1961,7 @@ function cartaoLicao(m) {
                     : '<button class="botao" style="margin-top:10px" data-levar="' + id + '">Levar para o app do celular</button>');
     } else if (g) {
         corpo = '<p class="peq" style="margin:8px 0 0"><span class="girando"></span>' + esc(g.texto) + '</p><ul class="etapas">' +
-            (m.estilo === 'simples' ? ETAPAS_SIMPLES : ETAPAS).map(function (e, i) { return '<li class="' + (i < g.etapa ? 'feita' : i === g.etapa ? 'agora' : '') + '">' + (i < g.etapa ? '✓ ' : '· ') + esc(e) + '</li>'; }).join('') +
+            (m.analise ? ETAPAS_ANALISE : m.estilo === 'simples' ? ETAPAS_SIMPLES : ETAPAS).map(function (e, i) { return '<li class="' + (i < g.etapa ? 'feita' : i === g.etapa ? 'agora' : '') + '">' + (i < g.etapa ? '✓ ' : '· ') + esc(e) + '</li>'; }).join('') +
             '</ul><p class="fraco peq" style="margin:8px 0 0">Mantenha esta tela aberta. Leva ' + (m.estilo === 'simples' ? 'de 5 a 10 minutos.' : 'de 10 a 25 minutos.') + '</p>';
     } else if (m.estado === 'erro' || m.estado === 'gerando') {
         corpo = '<p class="peq" style="color:var(--erro);margin:8px 0">' +
@@ -1966,7 +1972,7 @@ function cartaoLicao(m) {
         '<div class="titulo-licao"><div>' + (m.colecao && Banco.colecao(m.colecao) ? ([rotuloParte(m), pilha.length > 1 ? '' : Banco.colecao(m.colecao).titulo].filter(Boolean).length ? '<span class="rotulo latao">' + esc([rotuloParte(m), pilha.length > 1 ? '' : Banco.colecao(m.colecao).titulo].filter(Boolean).join(' · ')) + '</span>' : '')
             : (pilha.length === 1 && m.estado !== 'pronta' ? '<span class="rotulo latao">' + tipoMatDe(m).icone + ' ' + esc(tipoMatDe(m).nome) + '</span>' : '')) +
         '<h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
-        '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.estilo === 'simples' ? ' ok">aula essencial' : '">aula completa · semana') + '</span>' +
+        '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.analise ? ' ok">análise · ' + (m.analise.meu ? 'meu livro' : 'outro autor') : m.estilo === 'simples' ? ' ok">aula essencial' : '">aula completa · semana') + '</span>' +
         (objetivoDe(m.objetivo) ? '<span class="marca">' + esc(objetivoDe(m.objetivo).nome) + '</span>' : '') + '</div>' +
         '<div class="fraco peq">' + esc(data) + ' · ' + esc(m.nome) + '</div></div>' +
         '<button class="icone" data-menu="' + id + '" aria-label="Opções da lição">⋮</button></div>' + corpo + '</div>';
@@ -2448,7 +2454,7 @@ function telaMenuLicao(id) {
                 '<div class="cartao"><span class="rotulo">Tipo e grupo</span><p class="peq" style="margin:0 0 8px">' + tipoMatDe(m).icone + ' ' + esc(tipoMatDe(m).nome) +
                 (m.colecao && Banco.colecao(m.colecao) ? ' · ' + esc(rotuloParte(m) || 'nº ' + (m.ordem || '?')) + ' de “' + esc(Banco.colecao(m.colecao).titulo) + '”' : ' · avulsa') + '</p>' +
                 '<button class="botao" id="organizar">Mudar tipo ou grupo</button></div>' +
-                (m.estado === 'pronta' ? '<button class="botao principal largo" id="outra">' +
+                (m.estado === 'pronta' && !m.analise ? '<button class="botao principal largo" id="outra">' +
                     (m.estilo === 'simples' ? 'Criar também a aula completa (semana)' : 'Criar também a aula essencial') + '</button>' : '') +
                 (m.estado === 'pronta' ? '<button class="botao largo" id="refazer">Preparar a aula de novo</button>' +
                     '<p class="fraco peq" style="margin:0">Refaz tudo a partir do PDF. Você vai escolher o arquivo de novo.</p>' : '') +
@@ -2470,7 +2476,9 @@ function telaMenuLicao(id) {
             var r = raiz.querySelector('#refazer');
             if (r) r.onclick = function () {
                 confirmar(r, 'Toque de novo para refazer do zero', async function () {
+                    var guardado = m.analise && m.fonte === 'texto' ? await Banco.ler('t-' + id) : null;
                     await apagarConteudo(id, false);
+                    if (guardado) { await Banco.gravar('t-' + id, guardado); voltar(); preparar(id, null); return; }
                     tipoEscolhido = m.estilo || 'completa';
                     m.estado = 'erro'; m.precisaPdf = true; m.erro = 'Escolha o PDF para preparar de novo.';
                     await Banco.salvarMeta(m);
@@ -2526,6 +2534,10 @@ async function abrirAula(id) {
         { id: 'aula', nome: 'Aula' }, { id: 'escrever', nome: '✍️ Escrever' }, { id: 'conceitos', nome: 'Termos do ofício' }, { id: 'autores', nome: 'Quem é quem' },
         { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Professor' }
     ];
+    if (d.analise) abas = [
+        { id: 'aula', nome: 'Análise' }, { id: 'autores', nome: 'Personagens e lugares' }, { id: 'conceitos', nome: 'Ferramentas do curso' },
+        { id: 'escrever', nome: '✍️ Escrever' }, { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Banca e professor' }
+    ];
     if (d.aplicacao && lista(d.aplicacao.secoes).length) {
         var abaApl = { id: 'apl', nome: (objetivoDe(metaAula.objetivo) || {}).aba || d.aplicacao.titulo || 'Aplicação' };
         if (metaAula.objetivo === 'escrever' || metaAula.objetivo === 'ensinar' || metaAula.objetivo === 'disciplina') abas.splice(2, 0, abaApl); else abas.splice(abas.length - 1, 0, abaApl);
@@ -2569,12 +2581,16 @@ function abaTeste(raiz, aula) {
 
 function abaAulaSimples(raiz, aula) {
     var d = aula.d, m = lista(d.modulos)[0] || {}, p = aula.p;
-    var html = '<span class="rotulo">Aula essencial · bem explicada</span><h2>' + esc(d.titulo) + '</h2>' +
+    var html = '<span class="rotulo">' + (d.analise ? 'Análise · ' + (d.meu ? 'um livro meu' : 'outro autor') + ' · banca de especialistas' : 'Aula essencial · bem explicada') + '</span><h2>' + esc(d.titulo) + '</h2>' +
         (m.em_uma_frase ? '<p class="frase">' + esc(m.em_uma_frase) + '</p>' : '') +
         '<div class="cartao texto"><span class="rotulo latao">Do que se trata</span>' + md(d.visao_geral) + '</div>' +
+        (lista(d.banca).length ? '<details class="cartao texto" style="margin-top:12px"><summary>A banca de especialistas (' + d.banca.length + ')</summary><div class="pilha" style="margin-top:10px;gap:8px">' +
+            d.banca.map(function (e) { return '<div><b>' + esc(maiusc(e.papel)) + '</b><br><span class="peq">' + esc(e.perfil || '') + '</span>' + (e.o_que_traz ? '<br><span class="fraco peq">' + esc(e.o_que_traz) + '</span>' : '') + '</div>'; }).join('') + '</div></details>' : '') +
         '<div class="texto" style="margin-top:14px">' + md(m.explicacao) + '</div><div class="pilha" style="margin-top:14px">';
-    if (lista(d.argumentos_prontos).length) html += '<div class="cartao texto"><span class="rotulo">Para levar para a bancada</span><ul>' +
+    if (lista(d.argumentos_prontos).length) html += '<div class="cartao texto"><span class="rotulo">' + (d.analise ? 'Pontos fortes' : 'Para levar para a bancada') + '</span><ul>' +
         lista(d.argumentos_prontos).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></div>';
+    if (lista(d.a_trabalhar).length) html += '<div class="cartao texto"><span class="rotulo latao">' + (d.meu ? 'O que fortalecer' : 'O que aprender e imitar') + '</span><ol>' +
+        lista(d.a_trabalhar).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ol></div>';
     if (m.checagem && m.checagem.pergunta) html += '<div class="cartao texto"><span class="rotulo">Para pensar</span><p><b>' + esc(m.checagem.pergunta) + '</b></p>' +
         '<button class="botao" id="ver">Ver um jeito de responder</button><div id="resp" hidden style="margin-top:10px">' + md(m.checagem.resposta) + '</div></div>';
     if (m.exercicio) html += htmlExercicio(m.exercicio, 'Exercício de escrita') + '<div class="marcas" style="margin-top:-4px">' + situacaoExercicio(aula.id, 'mod0') + '</div>' +
@@ -2590,12 +2606,15 @@ function abaAulaSimples(raiz, aula) {
     };
     raiz.querySelector('#perguntar').onclick = function () { ir(telaConversa(aula, cfgProfessor(aula))); };
     var es = raiz.querySelector('#escrever');
-    if (es) es.onclick = function () { ir(telaExercicio(aula, 'mod0', m.exercicio, 'Aula essencial · ' + d.titulo)); };
+    if (es) es.onclick = function () { ir(telaExercicio(aula, 'mod0', m.exercicio, (d.analise ? 'Análise · ' : 'Aula essencial · ') + d.titulo)); };
 }
 
 /* A conversa com o professor; na aula essencial ele explica tudo, sem pressupor nada. */
+function maiusc(t) { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); }
 function cfgProfessor(aula) {
     var simples = aula.d.tipo === 'simples';
+    if (aula.d.analise) return { chave: 'tutor', modo: 'tutor', titulo: 'Professor', recomecar: true, dica: 'Pergunte sobre a análise, um personagem, uma cena, o que mudar…',
+        contexto: 'Esta conversa é sobre a ANÁLISE de um texto ' + (aula.d.meu ? 'que o próprio aluno está escrevendo' : 'de outro autor') + ' (a análise está no material e no plano). Responda como a banca de especialistas, com as ferramentas do curso.' };
     return { chave: 'tutor', modo: 'tutor', titulo: 'Professor', recomecar: true,
         dica: simples ? 'Pergunte qualquer coisa: não existe pergunta boba.' : 'Pergunte o que quiser sobre a lição.',
         contexto: simples ? 'O aluno escolheu a AULA ESSENCIAL: responda como um professor falando com quem está começando a estudar escrita. Explique com clareza e com todas as nuances, sempre com o contexto por trás, explique todo termo do ofício, use exemplos de obras conhecidas e exemplos de prosa (antes e depois), e separe a técnica consensual do gosto pessoal.' : '' };
@@ -2856,11 +2875,12 @@ function telaModulo(aula, i) {
 }
 
 function abaAutores(raiz, aula) {
-    var html = '<h2>Autores e obras</h2><p class="fraco">Quem escreveu e pensou o que está nesta aula, o que cada um ensina a quem escreve e que obra ler como escritor.</p><div class="pilha">';
+    var html = aula.d.analise ? '<h2>Personagens e lugares</h2><p class="fraco">Cada personagem com o desejo, a ferida, a contradição e como se revela; cada lugar com o que faz na história.</p><div class="pilha">'
+        : '<h2>Autores e obras</h2><p class="fraco">Quem escreveu e pensou o que está nesta aula, o que cada um ensina a quem escreve e que obra ler como escritor.</p><div class="pilha">';
     lista(aula.d.autores).forEach(function (a, i) {
         html += '<div class="cartao toque" data-autor="' + i + '"><b style="font-size:17px">' + esc(a.nome) + '</b>' +
-            '<div class="fraco peq">' + esc(a.datas) + ' · ' + esc(a.origem) + '</div>' +
-            '<div class="marcas"><span class="marca' + (a.citado_no_pdf ? ' ok">citado na aula' : '">para ler também') + '</span></div></div>';
+            '<div class="fraco peq">' + esc([a.datas, a.origem].filter(Boolean).join(' · ')) + '</div>' +
+            (aula.d.analise ? '' : '<div class="marcas"><span class="marca' + (a.citado_no_pdf ? ' ok">citado na aula' : '">para ler também') + '</span></div>') + '</div>';
     });
     raiz.innerHTML = html + '</div>';
     ao(raiz, '[data-autor]', function (n) { ir(telaAutor(aula, +n.dataset.autor)); });
@@ -2871,18 +2891,19 @@ function telaAutor(aula, i) {
     return {
         titulo: a.nome,
         desenhar: function (raiz) {
-            raiz.innerHTML = '<h2>' + esc(a.nome) + '</h2><p class="fraco">' + esc(a.datas) + ' · ' + esc(a.origem) + '</p>' +
+            var an = aula.d.analise, lugar = a.datas === 'Lugar';
+            raiz.innerHTML = '<h2>' + esc(a.nome) + '</h2><p class="fraco">' + esc([a.datas, a.origem].filter(Boolean).join(' · ')) + '</p>' +
                 (a.frase ? '<p class="frase">' + esc(a.frase) + '</p>' : '') + '<div class="pilha">' +
-                '<div class="cartao texto"><span class="rotulo">Quem foi</span>' + md(a.quem_foi) + '</div>' +
-                '<div class="cartao texto"><span class="rotulo">O que ensina a quem escreve</span><ul>' + lista(a.ideias_centrais).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' +
-                '<div class="cartao texto"><span class="rotulo latao">Como se liga à aula</span>' + md(a.relacao_com_a_licao) + '</div>' +
-                '<div class="cartao texto"><span class="rotulo">Herdeiros, diálogos e críticas</span>' + md(a.dialogos) + '</div>' +
-                '<div class="cartao texto"><span class="rotulo">Obras principais</span><ul>' + lista(a.obras).map(function (o) {
-                    return '<li><b>' + esc(o.titulo) + '</b> (' + esc(o.ano) + ') — ' + esc(o.sobre) + '</li>'; }).join('') + '</ul></div>' +
+                '<div class="cartao texto"><span class="rotulo">' + (an ? (lugar ? 'O que o lugar faz na história' : 'Quem é na história') : 'Quem foi') + '</span>' + md(a.quem_foi) + '</div>' +
+                (lista(a.ideias_centrais).length ? '<div class="cartao texto"><span class="rotulo">' + (an ? (lugar ? 'Como é revelado' : 'Desejo, ferida e contradição') : 'O que ensina a quem escreve') + '</span><ul>' + lista(a.ideias_centrais).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') +
+                (a.relacao_com_a_licao && !(an && lugar) ? '<div class="cartao texto"><span class="rotulo latao">' + (an ? 'Como se revela' : 'Como se liga à aula') + '</span>' + md(a.relacao_com_a_licao) + '</div>' : '') +
+                (a.dialogos ? '<div class="cartao texto"><span class="rotulo">' + (an ? 'No texto' : 'Herdeiros, diálogos e críticas') + '</span>' + md(a.dialogos) + '</div>' : '') +
+                (lista(a.obras).length ? '<div class="cartao texto"><span class="rotulo">Obras principais</span><ul>' + lista(a.obras).map(function (o) {
+                    return '<li><b>' + esc(o.titulo) + '</b> (' + esc(o.ano) + ') — ' + esc(o.sobre) + '</li>'; }).join('') + '</ul></div>' : '') +
                 '<button class="botao largo" id="perguntar">Perguntar ao professor sobre ' + esc(a.nome) + '</button></div>';
             raiz.querySelector('#perguntar').onclick = function () {
                 ir(telaConversa(aula, { chave: 'autor' + i, modo: 'tutor', titulo: a.nome,
-                    contexto: 'O aluno está estudando o autor ' + a.nome + '.', dica: 'Pergunte sobre a vida, as ideias ou as obras de ' + a.nome + '.' }));
+                    contexto: an ? 'O aluno quer conversar sobre ' + (lugar ? 'o lugar' : 'o personagem') + ' ' + a.nome + ' do texto analisado.' : 'O aluno está estudando o autor ' + a.nome + '.', dica: 'Pergunte sobre a vida, as ideias ou as obras de ' + a.nome + '.' }));
             };
         }
     };
@@ -2890,13 +2911,13 @@ function telaAutor(aula, i) {
 
 function abaConceitos(raiz, aula) {
     var cs = lista(aula.d.conceitos);
-    raiz.innerHTML = '<h2>Vocabulário do ofício</h2><label class="fraco peq" for="busca">Procurar um termo</label><input type="search" id="busca"><div class="pilha" id="lista" style="margin-top:12px"></div>';
+    raiz.innerHTML = '<h2>' + (aula.d.analise ? 'Ferramentas do curso usadas na análise' : 'Vocabulário do ofício') + '</h2><label class="fraco peq" for="busca">Procurar um termo</label><input type="search" id="busca"><div class="pilha" id="lista" style="margin-top:12px"></div>';
     var $l = raiz.querySelector('#lista');
     function pintar(f) {
         f = (f || '').toLowerCase();
         $l.innerHTML = cs.filter(function (c) { return !f || (c.termo + ' ' + c.definicao).toLowerCase().indexOf(f) >= 0; }).map(function (c) {
             return '<div class="cartao"><b style="font-size:17px">' + esc(c.termo) + '</b><p style="margin:6px 0">' + esc(c.definicao) + '</p>' +
-                (c.exemplo ? '<p class="peq"><span class="rotulo latao">Exemplo</span>' + esc(c.exemplo) + '</p>' : '') +
+                (c.exemplo ? '<p class="peq"><span class="rotulo latao">' + (aula.d.analise ? 'No texto' : 'Exemplo') + '</span>' + esc(c.exemplo) + '</p>' : '') +
                 (c.nao_confundir ? '<p class="peq" style="margin:0"><span class="rotulo erro">Não confunda</span>' + esc(c.nao_confundir) + '</p>' : '') + '</div>';
         }).join('') || '<p class="vazio">Nada encontrado.</p>';
     }
@@ -3086,9 +3107,20 @@ function abaProfessor(raiz, aula) {
         'Como a cosmovisão reformada ilumina este tema, sem moralismo?', 'Me dê um exercício extra de 15 minutos sobre esta aula.'];
     if (aula.d.tipo === 'simples') sugestoes = ['Explique de novo, com outras palavras e outro exemplo, o ponto que ficou mais difícil.', 'Que nuances desta aula um iniciante costuma não perceber?',
         'O que aqui é técnica consensual e o que é gosto ou escola?', 'Me dê um exemplo de prosa antes e depois sobre o ponto principal.', 'Me faça três perguntas para ver se eu entendi.'];
+    if (aula.d.analise) sugestoes = aula.d.meu ? ['Qual personagem precisa de mais trabalho, e como fazer?', 'Reescreva um momento do texto mostrando em vez de dizer a emoção, e explique.',
+        'O vilão (ou o antagonista) convence? Como torná-lo mais humano?', 'Que cena eu poderia cortar ou juntar?', 'Onde a minha fé aparece como sermão, e como transformar em escolha narrativa?']
+        : ['Como o autor revela o personagem principal sem dizer quem ele é?', 'Que técnica deste trecho eu devo imitar primeiro?', 'O que este texto faz com os lugares que eu poderia fazer no meu livro?', 'Que visão de mundo aparece nas escolhas do autor?'];
     raiz.innerHTML = '<h2>Professor</h2><p class="fraco">Converse com o professor sobre qualquer ponto da aula. Ele tem diante de si todo o material. Para falar de um texto seu, abra o texto na pasta e toque em “Conversar”.</p><div class="pilha">' +
         '<button class="botao principal largo" id="conversar">Abrir a conversa</button><h3>Sugestões</h3>' +
-        sugestoes.map(function (s, k) { return '<div class="cartao toque" data-sug="' + k + '">' + esc(s) + '</div>'; }).join('') + '</div>';
+        sugestoes.map(function (s, k) { return '<div class="cartao toque" data-sug="' + k + '">' + esc(s) + '</div>'; }).join('') +
+        (lista(aula.d.banca).length ? '<h3>Falar com a banca</h3>' + aula.d.banca.map(function (e, k) {
+            return '<div class="cartao toque" data-esp="' + k + '"><b>' + esc(maiusc(e.papel)) + '</b><div class="fraco peq">' + esc(e.perfil || '') + '</div></div>'; }).join('') : '') + '</div>';
+    ao(raiz, '[data-esp]', function (n) {
+        var e = aula.d.banca[+n.dataset.esp];
+        ir(telaConversa(aula, { chave: 'esp' + n.dataset.esp, modo: 'tutor', titulo: maiusc(e.papel), recomecar: true,
+            contexto: 'O aluno quer conversar com um especialista da banca: ' + e.papel + ' (' + (e.perfil || '') + '). Responda como esse especialista, a partir do texto analisado e com as ferramentas do curso.',
+            dica: 'Pergunte o que quiser ao especialista sobre o texto.' }));
+    });
     function cfg() { return cfgProfessor(aula); }
     raiz.querySelector('#conversar').onclick = function () { ir(telaConversa(aula, cfg())); };
     ao(raiz, '[data-sug]', function (n) { var c = cfg(); c.abertura = sugestoes[+n.dataset.sug]; c.sempre = true; ir(telaConversa(aula, c)); });
@@ -3821,6 +3853,193 @@ function telaLeitura(id, opc) {
         }
     };
     return tela;
+}
+
+/* =========================================================
+   Análises de texto, fora das disciplinas: o aluno sobe uma parte
+   de um livro (o dele, que está escrevendo, ou de outro autor) e
+   uma banca de especialistas, montada para aquele texto, analisa
+   personagens, lugares, reações, personalidades… com as ferramentas
+   que as aulas das disciplinas já ensinaram. Uma aula só.
+   A análise é guardada como uma aula essencial (tipo 'simples',
+   com `analise: true`), para valer em tudo: telas, cópias e celular.
+   ========================================================= */
+var FOCOS_ANALISE = [
+    { id: 'personagens', nome: 'Personagens' }, { id: 'lugares', nome: 'Lugares e mundo' }, { id: 'reacoes', nome: 'Reações e emoções' },
+    { id: 'personalidades', nome: 'Personalidades e vozes' }, { id: 'dialogo', nome: 'Diálogo e subtexto' }, { id: 'narrador', nome: 'Narrador e ponto de vista' },
+    { id: 'estrutura', nome: 'Cena, ritmo e estrutura' }, { id: 'cosmovisao', nome: 'Temas e cosmovisão' }
+];
+
+/* O que as aulas das disciplinas já ensinaram: títulos, resumos e os termos de cada aula. */
+async function contextoDoCursoTodo(soDisciplina) {
+    var cols = Banco.colecoes.filter(function (c) { return c.disciplina && (!soDisciplina || c.id === soDisciplina); })
+        .sort(function (a, b) { return a.disciplina - b.disciplina; });
+    var linhas = [], n = 0;
+    for (var i = 0; i < cols.length; i++) {
+        var c = cols[i], d = disciplinaN(c.disciplina) || {};
+        var aulas = membrosDe(c.id).filter(function (m) { return m.estado === 'pronta'; });
+        for (var j = 0; j < aulas.length && n < 24; j++, n++) {
+            var a = null, k = null;
+            try { a = await Banco.ler('a-' + aulas[j].id); k = await Banco.ler('conc-' + aulas[j].id); } catch (e) {}
+            var termos = k ? lista(k.conceitos).map(function (x) { return x.termo; }).filter(Boolean).slice(0, 18) : [];
+            linhas.push('- Disciplina ' + (d.romano || c.disciplina) + ', aula "' + aulas[j].titulo + '": ' +
+                String([a && a.subtitulo, a && a.visao_geral].filter(Boolean).join(' — ')).replace(/\s+/g, ' ').slice(0, 450) +
+                (termos.length ? ' Termos estudados: ' + termos.join(', ') + '.' : ''));
+        }
+    }
+    if (!linhas.length) return '\n\n<o_que_o_curso_ja_ensinou>\nO aluno ainda não tem aulas prontas' + (soDisciplina ? ' nesta disciplina' : '') +
+        '. Baseie a análise nas ementas das disciplinas do curso (abaixo) e diga em que disciplina cada ferramenta será estudada.\n' + cursoResumo() + '\n</o_que_o_curso_ja_ensinou>\n';
+    return '\n\n<o_que_o_curso_ja_ensinou>\n' + linhas.join('\n') + '\n</o_que_o_curso_ja_ensinou>\n' +
+        'Faça a análise com ESTE vocabulário e estas ferramentas: sempre que usar uma ferramenta, diga de que disciplina e de que aula ela vem (por exemplo: "como vimos na Disciplina II, aula …"). ' +
+        'Pode usar outras ferramentas do ofício quando forem necessárias, dizendo que ainda não foram vistas no curso.';
+}
+
+async function materialDaAnalise(id, m, s, andar) {
+    var t = (await Banco.ler('t-' + id)) || { partes: [] };
+    if (t.completo) return t;
+    var f = pdfs[id];
+    if (!f) throw { message: 'Escolha de novo o PDF do texto para continuar.', precisaPdf: true };
+    if (!window.pdfjsLib) throw { message: 'O leitor de PDF não carregou. Recarregue a página.' };
+    andar('Lendo o texto do PDF…');
+    var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise, pags = [], soma = 0;
+    for (var n = 1; n <= pdf.numPages; n++) {
+        var tx = '';
+        try {
+            var tc = await (await pdf.getPage(n)).getTextContent(), ult = null, ps = [];
+            tc.items.forEach(function (it) { var y = it.transform ? Math.round(it.transform[5]) : null; ps.push(ult !== null && y !== null && Math.abs(y - ult) > 2 ? '\n' : ps.length ? ' ' : ''); ps.push(it.str); ult = y; });
+            tx = ps.join('').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').trim();
+        } catch (e) {}
+        soma += tx.length; pags.push('### Página ' + n + '\n\n' + tx);
+    }
+    if (soma / Math.max(1, pdf.numPages) >= 200) {
+        t = { partes: [pags.join('\n\n')], completo: true, fonte: 'pdf' };
+        await Banco.gravar('t-' + id, t);
+        return t;
+    }
+    // PDF digitalizado (sem texto): o mestre lê as imagens das páginas
+    await lerPdfComo(f, s, function (e, txt) { andar(txt); }, t, function () { return Banco.gravar('t-' + id, t); }, 'O texto');
+    return t;
+}
+
+async function escreverAnalise(id, s, material, andar) {
+    var m = Banco.meta(id), A = m.analise || {};
+    andar('Reunindo a banca e analisando o texto…');
+    var focos = FOCOS_ANALISE.filter(function (f) { return !A.focos || A.focos.indexOf(f.id) >= 0; }).map(function (f) { return f.nome.toLowerCase(); });
+    var r = await s.json(PROFESSOR + (await contextoDoCursoTodo(A.disciplina || '')) +
+        '\n\n<sobre_o_texto>\nTítulo: ' + (m.titulo || '') + (A.autor ? '\nAutor: ' + A.autor : '') +
+        '\n' + (A.meu ? 'É um trecho de um livro que o PRÓPRIO ALUNO está escrevendo. Analise como professor e editor: com franqueza e generosidade, mostrando o que funciona e o que fortalecer, sem trocar a voz dele pela sua.' :
+            'É um trecho de um livro de OUTRO AUTOR que o aluno está lendo. Analise para que ele aprenda a escrever com esse texto (ler como escritor), sem antecipar o que vem depois no livro se você o conhecer.') +
+        (A.obs ? '\nO que o aluno pediu: ' + A.obs : '') + '\n</sobre_o_texto>\n\n<texto>\n' + material + '\n</texto>\n\n' +
+        'Monte uma BANCA DE ESPECIALISTAS para este texto (de 3 a 5 perfis que mais ajudam a entendê-lo: por exemplo, um especialista em construção de personagens, um em worldbuilding, um psicólogo para as reações, um teólogo para a cosmovisão, um especialista no gênero ou na época; perfis, não pessoas reais, sem nomes próprios) e escreva a ANÁLISE como uma aula só, de 2500 a 4000 palavras, em que cada especialista entra quando o ponto pede o olhar dele (nomeando o papel, em negrito). ' +
+        'Foco pedido: ' + focos.join(', ') + '. Cite o texto com a página, quando houver as marcas "### Página N": (p. N). ' +
+        'A "analise" em Markdown, com estas seções (só as que o foco pede, na ordem): "## O trecho em poucas palavras"; "## Personagens" (desejo, ferida ou passado, contradição, como cada um se revela por ação, fala e reação, e o arco até aqui); "## Lugares e mundo" (o que cada lugar faz na história e como é revelado); "## Reações e emoções" (o que é mostrado e o que é dito, se as reações convencem); "## Personalidades, vozes e diálogo" (se cada um fala como ele mesmo, o subtexto); "## Narrador e ponto de vista"; "## Cena, ritmo e estrutura"; "## Temas e visão de mundo" (como a fé e a visão de mundo aparecem nas escolhas, sem sermão); ' +
+        '"## À luz do curso" (o resumo de como as ferramentas das aulas iluminam este texto); e por fim ' + (A.meu ? '"## O que fortalecer na próxima versão" (as prioridades, em ordem)' : '"## O que aprender com este texto" (o que imitar e como)') + '.\n\n' +
+        'Responda só com JSON: {"titulo": "título curto da análise", "subtitulo": "uma frase", "em_uma_frase": "o essencial da análise em uma frase", "visao_geral": "Markdown curto: do que trata o trecho e o que a análise mostra", ' +
+        '"banca": [{"papel": "o especialista em construção de personagens", "perfil": "uma frase", "o_que_traz": "o que ele ilumina neste texto"}], "analise": "Markdown longo", ' +
+        '"personagens": [{"nome": "...", "papel_na_historia": "...", "desejo": "...", "ferida_ou_passado": "...", "contradicao": "...", "como_se_revela": "Markdown curto", "evidencias": ["p. N: o que mostra"], "arco_ate_aqui": "..."}], ' +
+        '"lugares": [{"nome": "...", "funcao": "o que o lugar faz na história", "como_e_revelado": "...", "atmosfera": "..."}], ' +
+        '"conceitos_do_curso": [{"termo": "ferramenta ou conceito do curso usado na análise", "definicao": "o que é", "onde_aparece_no_texto": "...", "aula": "Disciplina e aula de onde vem (ou: ainda não visto no curso)"}], ' +
+        '"pontos_fortes": ["..."], "' + (A.meu ? 'a_trabalhar' : 'para_imitar') + '": ["..."], ' +
+        '"teste": [{"pergunta": "pergunta sobre a análise (de 4 a 6)", "alternativas": ["A", "B", "C", "D"], "correta": 0, "explicacao": "..."}], ' +
+        '"para_pensar": {"pergunta": "...", "resposta": "Markdown"}, "exercicio": ' + FORMATO_EXERCICIO + '}' +
+        '\nO exercício: ' + (A.meu ? 'reescrever uma cena ou um momento do próprio texto aplicando o ponto mais importante da análise.' : 'escrever uma cena própria imitando o que este texto faz bem (o movimento, não as frases).'),
+        { modelTier: 'complex' });
+    var pers = lista(r.personagens), lugs = lista(r.lugares), banca = lista(r.banca).slice(0, 6);
+    var trabalhar = lista(A.meu ? r.a_trabalhar : r.para_imitar);
+    await Banco.gravar('a-' + id, { tipo: 'simples', analise: true, meu: !!A.meu, titulo: r.titulo, subtitulo: r.subtitulo, visao_geral: r.visao_geral, roteiro: [],
+        banca: banca, a_trabalhar: trabalhar, modulos: [{ titulo: r.titulo, slides: 'o texto inteiro' }],
+        autores: pers.concat(lugs).map(function (g) { return { nome: g.nome, citado_no_pdf: true }; }), n_modulos: 1 });
+    await Banco.gravar('mod-' + id + '-0', { titulo: r.titulo, slides: 'o texto inteiro', em_uma_frase: r.em_uma_frase, explicacao: r.analise,
+        exemplo: '', por_que_importa: '', cuidado: '', checagem: r.para_pensar || null, exercicio: r.exercicio || null });
+    await Banco.gravar('aut-' + id, { feitos: pers.length + lugs.length, lista: pers.map(function (p) {
+        return { nome: p.nome, datas: 'Personagem', origem: p.papel_na_historia || '', citado_no_pdf: true,
+            quem_foi: [p.papel_na_historia, p.arco_ate_aqui ? '**Arco até aqui:** ' + p.arco_ate_aqui : ''].filter(Boolean).join('\n\n'),
+            ideias_centrais: ['Desejo: ' + (p.desejo || '—'), 'Ferida ou passado: ' + (p.ferida_ou_passado || '—'), 'Contradição: ' + (p.contradicao || '—')],
+            obras: [], relacao_com_a_licao: p.como_se_revela || '', dialogos: lista(p.evidencias).map(function (e) { return '- ' + e; }).join('\n'), frase: '' };
+    }).concat(lugs.map(function (l) {
+        return { nome: l.nome, datas: 'Lugar', origem: l.atmosfera || '', citado_no_pdf: true, quem_foi: l.funcao || '',
+            ideias_centrais: [l.como_e_revelado, l.atmosfera ? 'Atmosfera: ' + l.atmosfera : ''].filter(Boolean), obras: [], relacao_com_a_licao: l.como_e_revelado || '', dialogos: '', frase: '' };
+    })) });
+    await Banco.gravar('conc-' + id, { conceitos: lista(r.conceitos_do_curso).map(function (c) {
+        return { termo: c.termo, definicao: c.definicao + (c.aula ? ' (' + c.aula + ')' : ''), exemplo: c.onde_aparece_no_texto || '', nao_confundir: '' };
+    }), linha_do_tempo: [] });
+    await Banco.gravar('deb-' + id, { debates: [] });
+    await Banco.gravar('quiz-' + id, { quiz: lista(r.teste), verdadeiro_falso: [] });
+    await Banco.gravar('rev-' + id, { flashcards: [], dissertativas: [], argumentos_prontos: lista(r.pontos_fortes), aprofundamento: [],
+        sintese: trabalhar.map(function (f) { return '- ' + f; }).join('\n') });
+    if (!m.tituloFixo && r.titulo) m.titulo = r.titulo;
+}
+
+/* ---------- telas ---------- */
+
+function abaAnalises(raiz) {
+    var ans = Banco.metas.filter(function (m) { return m.analise; });
+    var html = '<div class="pilha"><p class="fraco" style="margin:0">Fora das disciplinas: suba uma parte de um livro (o seu, que você está escrevendo, ou de outro autor). ' +
+        'Uma banca de especialistas analisa personagens, lugares, reações, personalidades e o resto, com as ferramentas que as aulas do curso já ensinaram. Uma aula só.</p>' +
+        '<button class="botao principal largo" id="novaAnalise">＋ Nova análise</button>';
+    if (!ans.length) html += '<div class="vazio"><div class="grande">🔎</div><p class="peq">Ainda não há análises. Quanto mais aulas da pós estiverem prontas aqui, mais a análise usa o que você já estudou.</p></div>';
+    html += ans.map(function (m) { return cartaoLicao(m); }).join('') + '</div>';
+    raiz.innerHTML = html;
+    raiz.querySelector('#novaAnalise').onclick = function () { ir(telaNovaAnalise()); };
+    ligarCartoes(raiz);
+    progressoNosCartoes(raiz);
+}
+
+function telaNovaAnalise() {
+    var st = { arquivo: null, texto: '', titulo: '', autor: '', meu: true, focos: FOCOS_ANALISE.map(function (f) { return f.id; }), disciplina: '', obs: '', modo: 'pdf' };
+    return {
+        titulo: 'Nova análise',
+        desenhar: function (raiz) {
+            var discs = Banco.colecoes.filter(function (c) { return c.disciplina; }).sort(function (a, b) { return a.disciplina - b.disciplina; });
+            raiz.innerHTML = '<h2>Analisar um texto</h2><div class="pilha">' +
+                '<div class="cartao"><span class="rotulo">1. De quem é o texto?</span><div class="pilha" style="gap:6px">' +
+                '<label class="alternativa" style="display:flex;gap:8px;align-items:center"><input type="radio" name="dono" value="meu"' + (st.meu ? ' checked' : '') + '> Um livro que eu estou escrevendo</label>' +
+                '<label class="alternativa" style="display:flex;gap:8px;align-items:center"><input type="radio" name="dono" value="outro"' + (st.meu ? '' : ' checked') + '> Um livro de outro autor, que estou lendo</label></div></div>' +
+                '<div class="cartao"><span class="rotulo">2. O texto</span>' +
+                '<div class="chips" style="margin-bottom:10px"><button class="chip' + (st.modo === 'pdf' ? ' ativo' : '') + '" data-modo="pdf">PDF</button><button class="chip' + (st.modo === 'texto' ? ' ativo' : '') + '" data-modo="texto">Colar o texto</button></div>' +
+                (st.modo === 'pdf' ? (st.arquivo ? '<p style="margin:0 0 8px"><b>' + esc(st.arquivo.name) + '</b></p>' : '') + '<button class="botao largo" id="escolher">' + (st.arquivo ? 'Escolher outro PDF' : 'Escolher o PDF') + '</button>'
+                    : '<textarea id="aTexto" class="manuscrito-ed" placeholder="Cole aqui o trecho (um capítulo, algumas cenas…)">' + esc(st.texto) + '</textarea>') + '</div>' +
+                '<div class="cartao"><label class="rotulo" for="aTitulo">3. Título (opcional)</label><input type="text" id="aTitulo" value="' + esc(st.titulo) + '" placeholder="Ex.: Meu romance, capítulo 3"><p></p>' +
+                '<label class="rotulo" for="aAutor">Autor (opcional)</label><input type="text" id="aAutor" value="' + esc(st.autor) + '"></div>' +
+                '<div class="cartao"><span class="rotulo">4. O que analisar</span><div class="chips">' + FOCOS_ANALISE.map(function (f) {
+                    return '<button class="chip' + (st.focos.indexOf(f.id) >= 0 ? ' ativo' : '') + '" data-foco="' + f.id + '">' + esc(f.nome) + '</button>'; }).join('') + '</div></div>' +
+                '<div class="cartao"><label class="rotulo" for="aDisc">5. Com base em</label><select id="aDisc"><option value="">Tudo o que já estudei no curso</option>' +
+                discs.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === st.disciplina ? ' selected' : '') + '>Só a ' + esc(c.titulo) + '</option>'; }).join('') + '</select></div>' +
+                '<div class="cartao"><label class="rotulo" for="aObs">6. Algo mais (opcional)</label><textarea id="aObs" style="min-height:70px" placeholder="Ex.: a protagonista parece fria demais · quero saber se o vilão convence · é fantasia para jovens">' + esc(st.obs) + '</textarea></div>' +
+                '<button class="botao principal largo" id="analisar">Analisar o texto</button>' +
+                '<p class="fraco peq" style="margin:0">Leva de 3 a 8 minutos. Mantenha a tela aberta.</p></div>';
+            raiz.querySelectorAll('input[name=dono]').forEach(function (i) { i.onchange = function () { st.meu = i.value === 'meu'; }; });
+            ao(raiz, '[data-modo]', function (n) { st.modo = n.dataset.modo; desenhar(false); });
+            ao(raiz, '[data-foco]', function (n) {
+                var k = st.focos.indexOf(n.dataset.foco);
+                if (k >= 0) { if (st.focos.length > 1) st.focos.splice(k, 1); } else st.focos.push(n.dataset.foco);
+                n.classList.toggle('ativo', st.focos.indexOf(n.dataset.foco) >= 0);
+            });
+            var ta = raiz.querySelector('#aTexto');
+            if (ta) ta.oninput = function () { st.texto = ta.value; };
+            raiz.querySelector('#aTitulo').oninput = function () { st.titulo = this.value; };
+            raiz.querySelector('#aAutor').oninput = function () { st.autor = this.value; };
+            raiz.querySelector('#aDisc').onchange = function () { st.disciplina = this.value; };
+            raiz.querySelector('#aObs').oninput = function () { st.obs = this.value; };
+            var be = raiz.querySelector('#escolher');
+            if (be) be.onclick = function () { aoEscolherPdfs = function (fs) { st.arquivo = fs[0]; if (!st.titulo) st.titulo = fs[0].name.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' '); desenhar(false); }; $varios.click(); };
+            raiz.querySelector('#analisar').onclick = async function () {
+                if (st.modo === 'pdf' && !st.arquivo) { aviso('Escolha o PDF primeiro.'); return; }
+                if (st.modo === 'texto' && contarPalavras(st.texto) < 80) { aviso('Cole um trecho um pouco maior.'); return; }
+                var id = Date.now().toString(36);
+                var tituloDado = st.titulo.trim().slice(0, 120);
+                var m = { id: id, criada: Date.now(), estado: 'nova', estilo: 'simples', tipoMaterial: 'analise', fonte: st.modo,
+                    titulo: tituloDado || (st.modo === 'texto' ? st.texto.trim().split('\n')[0].slice(0, 60) : 'Análise'), tituloFixo: !!tituloDado || undefined,
+                    nome: st.modo === 'pdf' ? st.arquivo.name : 'texto colado',
+                    analise: { meu: st.meu, autor: st.autor.trim().slice(0, 120), focos: st.focos.slice(), disciplina: st.disciplina, obs: st.obs.trim().slice(0, 600) } };
+                if (st.modo === 'pdf') pdfs[id] = st.arquivo;
+                else await Banco.gravar('t-' + id, { partes: [st.texto.trim()], completo: true, fonte: 'texto' });
+                await Banco.salvarMeta(m);
+                pilha = [telaInicio()]; desenhar(true);
+                preparar(id, st.modo === 'pdf' ? st.arquivo : null);
+            };
+        }
+    };
 }
 
 /* =========================================================

@@ -382,7 +382,7 @@
         ['disciplina', '🎓', 'Aula da pós (disciplina)', 'Aula', 'aulas'], ['ficcao', '📕', 'Obra de ficção (repertório)', 'Capítulo', 'capítulos'],
         ['oficio', '🛠️', 'Livro sobre o ofício', 'Capítulo', 'capítulos'], ['cosmovisao', '✝️', 'Fé, cosmovisão e arte', 'Capítulo', 'capítulos'],
         ['artigo', '📄', 'Artigo, ensaio ou crítica', 'Artigo', 'artigos'], ['video', '🎬', 'Vídeo, live ou palestra', 'Vídeo', 'vídeos'],
-        ['assunto', '💭', 'Tema de escrita', 'Lição', 'lições'], ['outro', '🗂️', 'Outros', 'Parte', 'partes']
+        ['assunto', '💭', 'Tema de escrita', 'Lição', 'lições'], ['analise', '🔎', 'Análises de texto', 'Análise', 'análises'], ['outro', '🗂️', 'Outros', 'Parte', 'partes']
     ];
     var TIPO_PADRAO = 'outro';   // lições sem tipo (as de antes)
     function tipoDe(id) { id = id || TIPO_PADRAO; return TIPOS.filter(function (t) { return t[0] === id; })[0] || TIPOS[TIPOS.length - 1]; }
@@ -690,6 +690,11 @@
             { id: 'aula', nome: 'Aula' }, { id: 'escrever', nome: '✍️ Escrever' }, { id: 'conceitos', nome: 'Termos do ofício' }, { id: 'autores', nome: 'Quem é quem' },
             { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Professor' }
         ];
+        // uma análise de texto (fora das disciplinas): a mesma aula só, com personagens e lugares
+        if (dados.analise) abas = [
+            { id: 'aula', nome: 'Análise' }, { id: 'autores', nome: 'Personagens e lugares' }, { id: 'conceitos', nome: 'Ferramentas do curso' },
+            { id: 'escrever', nome: '✍️ Escrever' }, { id: 'teste', nome: 'Teste rápido' }, { id: 'professor', nome: 'Professor' }
+        ];
         // a parte própria do objetivo escolhido no Claude (para ensinar, para o debate…)
         if (dados.aplicacao && lista(dados.aplicacao.secoes).length) {
             var abaApl = { id: 'apl', nome: dados.aplicacao.titulo || 'Aplicação' };
@@ -755,11 +760,15 @@
 
     function abaAulaSimples(raiz, aula) {
         var d = aula.d, m = lista(d.modulos)[0] || {}, p = progresso(aula.id);
-        var html = '<span class="rotulo">Aula essencial · bem explicada</span><h2>' + esc(d.titulo) + '</h2>' +
+        var html = '<span class="rotulo">' + (d.analise ? 'Análise · ' + (d.meu ? 'um livro meu' : 'outro autor') : 'Aula essencial · bem explicada') + '</span><h2>' + esc(d.titulo) + '</h2>' +
+            (lista(d.banca).length ? '<details class="cartao texto"><summary>A banca de especialistas (' + d.banca.length + ')</summary>' +
+                d.banca.map(function (e) { return '<p><b>' + esc(e.papel) + '</b><br><span class="peq">' + esc(e.perfil || '') + '</span>' + (e.o_que_traz ? '<br><span class="fraco peq">' + esc(e.o_que_traz) + '</span>' : '') + '</p>'; }).join('') + '</details>' : '') +
             (m.em_uma_frase ? '<p class="frase">' + esc(m.em_uma_frase) + '</p>' : '') +
             '<div class="cartao texto"><span class="rotulo ouro">Do que se trata</span>' + md(d.visao_geral) + '</div>' +
             '<div class="texto">' + md(m.explicacao) + '</div>';
-        if (lista(d.argumentos_prontos).length) html += '<div class="cartao texto"><span class="rotulo">Para levar para a bancada</span><ul>' +
+        if (lista(d.a_trabalhar).length) html += '<div class="cartao texto"><span class="rotulo ouro">' + (d.meu ? 'O que fortalecer' : 'O que aprender e imitar') + '</span><ol>' +
+            lista(d.a_trabalhar).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ol></div>';
+        if (lista(d.argumentos_prontos).length) html += '<div class="cartao texto"><span class="rotulo">' + (d.analise ? 'Pontos fortes' : 'Para levar para a bancada') + '</span><ul>' +
             lista(d.argumentos_prontos).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></div>';
         if (m.checagem && m.checagem.pergunta) html += '<div class="cartao texto"><span class="rotulo">Para pensar</span><p><b>' + esc(m.checagem.pergunta) + '</b></p>' +
             '<button class="botao" id="ver">Ver um jeito de responder</button><div id="resp" hidden style="margin-top:10px">' + md(m.checagem.resposta) + '</div></div>';
