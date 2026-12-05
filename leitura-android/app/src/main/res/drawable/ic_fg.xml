@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- um livro aberto com um marcador, dentro da zona segura -->
+    <path android:fillColor="#FDFDFB" android:pathData="M30,40 Q42,35 53,40 L53,74 Q42,69 30,74 Z" />
+    <path android:fillColor="#FDFDFB" android:pathData="M55,40 Q66,35 78,40 L78,74 Q66,69 55,74 Z" />
+    <path android:fillColor="#86D0B5" android:pathData="M34,48 h15 v2 h-15 Z M34,54 h15 v2 h-15 Z M34,60 h11 v2 h-11 Z M59,48 h15 v2 h-15 Z M59,54 h15 v2 h-15 Z" />
+    <path android:fillColor="#E2B467" android:pathData="M68,37 h6 v18 l-3,-3 l-3,3 Z" />
+</vector>
