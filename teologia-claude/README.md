@@ -48,10 +48,10 @@ em que parou.
 5. Módulos, teólogos (3 por vez), passagens (4 por vez, com termos originais e as
    leituras das tradições), conceitos e cronologia, debates, questões, flashcards,
    dissertativas, síntese e a parte do objetivo.
-6. **Prova final da semana**: 10 questões de múltipla escolha sobre os 5 dias.
-   Fica num cartão depois de Sexta-feira (em destaque quando os 5 dias foram
-   estudados). Responde-se tudo e toca-se em Corrigir: nota, explicação de cada
-   questão e, nas erradas, o dia e o módulo a revisar. Guarda a última e a melhor
+6. **Prova final**: 10 questões de múltipla escolha sobre as 5 etapas.
+   Fica num cartão depois da Etapa 5 (em destaque quando as 5 etapas foram
+   concluídas). Responde-se tudo e toca-se em Corrigir: nota, explicação de cada
+   questão e, nas erradas, a etapa e o módulo a revisar. Guarda a última e a melhor
    nota; "Fazer de novo" recomeça. Aulas antigas criam a prova na hora; a prova vai
    junto na cópia e funciona no app do celular.
 
@@ -83,8 +83,8 @@ mesmo grupo, para o professor ligar uma à outra sem repetir.
 
 ## Ouvir as aulas em voz alta
 
-O 🔊 no topo (em qualquer tela de dentro da aula) lê todo o texto da tela; no dia
-da semana, **Ouvir o dia inteiro** lê todos os módulos do dia, com complemento,
+O 🔊 no topo (em qualquer tela de dentro da aula) lê todo o texto da tela; numa
+etapa, **Ouvir a etapa inteira** lê todos os módulos da etapa, com complemento,
 pesquisa, ilustração e cuidados. A barra embaixo tem pausar/continuar, trecho
 anterior e seguinte, parar, voz (**Fem.**/**Masc.** e a lista de vozes) e
 velocidade de 0,75x a 2x. O motor depende de onde a página está aberta:
