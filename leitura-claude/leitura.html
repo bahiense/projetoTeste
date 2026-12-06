@@ -942,20 +942,25 @@ async function pdfParaPaginas(arquivo, aoAvancar) {
     return paginas;
 }
 
-/* A semana de estudo: a aula é dividida em cinco dias, de segunda a sexta. */
-var DIAS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira'];
+/* As etapas de estudo: a aula é dividida em até cinco etapas, feitas em sequência,
+   no ritmo do aluno (sem dias da semana). O campo "dia" guardado nos módulos
+   continua valendo: é o número da etapa (1 a 5). */
+var DIAS = ['Etapa 1', 'Etapa 2', 'Etapa 3', 'Etapa 4', 'Etapa 5'];
 /* Em que dia cai o módulo i de n (aulas antigas podem ter mais de cinco módulos). */
 function diaDo(i, n) { return n <= 5 ? i : Math.floor(i * 5 / n); }
-/* O dia da semana de hoje, de 0 (segunda) a 4 (sexta); -1 no fim de semana. */
-function hojeDia() { var d = new Date().getDay(); return d >= 1 && d <= 5 ? d - 1 : -1; }
-/* Os módulos repartidos pelos 5 dias: [[índices de segunda], [terça], …].
+/* A próxima etapa a estudar: a primeira ainda não concluída; -1 se todas estão feitas. */
+function hojeDia(aula) { var d = diasComModulos(aula); for (var x = 0; x < d.length; x++) if (!diaFeito(aula, d[x])) return d[x]; return -1; }
+/* Os módulos repartidos pelas 5 etapas: [[índices da etapa 1], [etapa 2], …].
    Aulas novas trazem o dia de cada módulo ("dia": 1 a 5); nas antigas, os
    módulos são repartidos em ordem. */
 function semanaDe(mods) {
     var g = [[], [], [], [], []];
     var comDia = mods.length && mods.every(function (m) { return m && m.dia >= 1 && m.dia <= 5; });
     mods.forEach(function (m, i) { g[comDia ? m.dia - 1 : diaDo(i, mods.length)].push(i); });
-    return g;
+    // sem buracos: as etapas com módulos vêm primeiro, numeradas em sequência
+    var cheios = g.filter(function (x) { return x.length; });
+    while (cheios.length < 5) cheios.push([]);
+    return cheios;
 }
 /* Garante o dia de cada módulo do plano: em ordem, de 1 a 5, sem voltar atrás. */
 function comDias(mods) {
@@ -1088,10 +1093,10 @@ async function lerFontes(id, m, s, andar) {
    antigas, criada na hora em que o aluno pede.
    ========================================================= */
 function pedidoProva(mods) {
-    return 'Escreva a PROVA FINAL DA SEMANA: exatamente 10 questões de múltipla escolha que verificam se o aluno ENTENDEU a lição inteira, não se decorou. ' +
-        'Cubra todos os dias e os pontos centrais de cada módulo; inclua questões de compreensão, de distinção entre conceitos parecidos, de interpretação e de aplicação a um caso; ' +
+    return 'Escreva a PROVA FINAL: exatamente 10 questões de múltipla escolha que verificam se o aluno ENTENDEU a lição inteira, não se decorou. ' +
+        'Cubra todas as etapas e os pontos centrais de cada módulo; inclua questões de compreensão, de distinção entre conceitos parecidos, de interpretação e de aplicação a um caso; ' +
         'das médias às difíceis. Alternativas erradas plausíveis (os erros que um aluno que não entendeu cometeria). Alterne a posição da correta.\n\n' +
-        'Os módulos da semana, para indicar de qual módulo vem cada questão:\n' +
+        'Os módulos da lição, para indicar de qual módulo vem cada questão:\n' +
         mods.map(function (m, i) { return (i + 1) + '. ' + m.titulo + (m.dia ? ' (' + DIAS[m.dia - 1] + ')' : ''); }).join('\n') + '\n\n' +
         'Responda só com JSON: {"questoes": [{"pergunta": "...", "alternativas": ["A", "B", "C", "D"], "correta": 0, ' +
         '"explicacao": "por que a correta está certa e onde o raciocínio das outras falha", "modulo": 1}]}';
@@ -1113,9 +1118,9 @@ function telaProva(aula) {
     var qs = lista((aula.d.prova || {}).questoes), resp = {}, corrigida = false;
     var mods = lista(aula.d.modulos);
     return {
-        titulo: 'Prova final da semana',
+        titulo: 'Prova final',
         desenhar: function (raiz) {
-            var html = '<span class="rotulo latao">' + qs.length + ' questões sobre a semana inteira</span><h2>Prova final</h2>';
+            var html = '<span class="rotulo latao">' + qs.length + ' questões sobre a lição inteira</span><h2>Prova final</h2>';
             if (!corrigida) html += '<p class="fraco">Responda todas e depois toque em <b>Corrigir</b>. A correção mostra o que você errou e qual módulo revisar.</p>';
             html += '<div class="pilha">';
             var acertos = 0;
@@ -1133,7 +1138,7 @@ function telaProva(aula) {
                 if (corrigida) {
                     var mo = mods[(q.modulo || 0) - 1];
                     html += '<div class="texto" style="margin-top:8px"><span class="rotulo' + (certa ? '">Certo' : ' erro">' + (resp[i] === undefined ? 'Sem resposta' : 'Errado')) + '</span>' + md(q.explicacao) +
-                        (!certa && mo ? '<p class="fraco peq" style="margin:0">Revise: ' + (mo.dia ? DIAS[mo.dia - 1] + ' · ' : '') + esc(mo.titulo) + '</p>' : '') + '</div>';
+                        (!certa && mo ? '<p class="fraco peq" style="margin:0">Revise: ' + (mods.indexOf(mo) >= 0 ? DIAS[diaDoModulo(aula, mods.indexOf(mo))] + ' · ' : '') + esc(mo.titulo) + '</p>' : '') + '</div>';
                 }
                 html += '</div>';
             });
@@ -1143,7 +1148,7 @@ function telaProva(aula) {
             if (corrigida) {
                 var nota = acertos;
                 html = '<div class="cartao centro"><div style="font:600 40px/1.1 var(--display);color:var(--latao)">' + nota + '/' + qs.length + '</div><p style="margin:6px 0 0">' +
-                    (nota >= 9 ? 'Excelente! Você entendeu a semana.' : nota >= 7 ? 'Muito bem. Revise os pontos que errou.' : nota >= 5 ? 'Bom começo. Volte aos módulos indicados e faça de novo.' : 'Vale rever a semana com calma e fazer de novo.') +
+                    (nota >= 9 ? 'Excelente! Você entendeu a lição.' : nota >= 7 ? 'Muito bem. Revise os pontos que errou.' : nota >= 5 ? 'Bom começo. Volte aos módulos indicados e faça de novo.' : 'Vale rever a lição com calma e fazer de novo.') +
                     '</p></div>' + html;
             }
             raiz.innerHTML = html;
@@ -1206,7 +1211,7 @@ async function materialParaAula(id, transc, s, andar) {
 
 var ETAPAS_SIMPLES = ['Reunir as páginas', 'Escrever a aula essencial'];
 
-var ETAPAS = ['Reunir as páginas', 'Planejar a semana', 'Escrever os módulos', 'Autores e personagens', 'Vocabulário', 'Debates', 'Trechos-chave e fichamento', 'Testes, prova e revisão'];
+var ETAPAS = ['Reunir as páginas', 'Planejar as etapas', 'Escrever os módulos', 'Autores e personagens', 'Vocabulário', 'Debates', 'Trechos-chave e fichamento', 'Testes, prova e revisão'];
 
 /* Um exercício de escrita: proposta, restrições e critérios. */
 var FORMATO_EXERCICIO = '{"titulo": "nome curto da pergunta", "proposta": "Markdown: a pergunta para o aluno responder por escrito, com as próprias palavras (de compreensão, de interpretação ou de reflexão sobre estas páginas)", ' +
@@ -1277,11 +1282,11 @@ async function preparar(id, arquivo) {
         if (!plano) {
             andar(1, 'Planejando a aula…');
             plano = await s.json(comMaterial(material) +
-                'Planeje a AULA INTERATIVA completa destas páginas do livro. O aluno vai estudá-la ao longo de uma semana, de segunda a sexta. Divida as páginas em módulos na ordem delas (de 5 a 12, conforme a quantidade e a densidade do texto; cada módulo diz as páginas que cobre), que juntos cobrem TODAS as páginas, e reparta os módulos pelos 5 dias: o campo "dia" diz em que dia cai cada módulo (1 = segunda, 2 = terça, 3 = quarta, 4 = quinta, 5 = sexta), de 2 a 3 módulos por dia, em ordem, com carga de estudo parecida em cada dia. Cada módulo termina com UMA PERGUNTA PARA RESPONDER POR ESCRITO, e as perguntas vão da compreensão (segunda) à interpretação e à reflexão (sexta); diga em "exercicio_foco" o que a pergunta de cada módulo trabalha. Liste em "autores" o autor do livro, as pessoas e os autores citados nestas páginas (e, numa obra de ficção, os personagens principais que aparecem nelas, marcados como personagem) e de 1 a 3 autores complementares essenciais para entender o trecho.\n\n' +
+                'Planeje a AULA INTERATIVA completa destas páginas do livro. O aluno vai estudá-la em 5 etapas, feitas em sequência (uma por sessão de estudo; ele conclui a lição inteira em 5 sessões). Divida as páginas em módulos na ordem delas (de 5 a 12, conforme a quantidade e a densidade do texto; cada módulo diz as páginas que cobre), que juntos cobrem TODAS as páginas, e reparta os módulos pelas 5 etapas: o campo "dia" diz em que etapa cai cada módulo (de 1 a 5), de 2 a 3 módulos por etapa, em ordem, com carga de estudo parecida em cada etapa. Cada módulo termina com UMA PERGUNTA PARA RESPONDER POR ESCRITO, e as perguntas vão da compreensão (primeiras etapas) à interpretação e à reflexão (últimas etapas); diga em "exercicio_foco" o que a pergunta de cada módulo trabalha. Liste em "autores" o autor do livro, as pessoas e os autores citados nestas páginas (e, numa obra de ficção, os personagens principais que aparecem nelas, marcados como personagem) e de 1 a 3 autores complementares essenciais para entender o trecho.\n\n' +
                 'Responda só com JSON neste formato:\n' +
                 '{"titulo": "título da lição", "subtitulo": "uma frase com o que o aluno vai aprender", ' +
                 '"visao_geral": "Markdown: do que tratam estas páginas, onde ficam no livro, por que importam e o que o aluno vai entender no fim", ' +
-                '"roteiro": ["o que se estuda em cada dia, em uma frase"], "modulos": [{"dia": 1, "titulo": "...", "slides": "as páginas que cobre, ex.: pp. 23 a 26", "cobre": "lista do que este módulo deve ensinar", "exercicio_foco": "o que a pergunta deste módulo trabalha"}], ' +
+                '"roteiro": ["o que se estuda em cada etapa, em uma frase"], "modulos": [{"dia": 1, "titulo": "...", "slides": "as páginas que cobre, ex.: pp. 23 a 26", "cobre": "lista do que este módulo deve ensinar", "exercicio_foco": "o que a pergunta deste módulo trabalha"}], ' +
                 '"autores": [{"nome": "...", "citado_no_pdf": true}]}',
                 { modelTier: 'complex' });
             plano.modulos = comDias(lista(plano.modulos));
@@ -1301,7 +1306,7 @@ async function preparar(id, arquivo) {
             var mod = await s.json(comMaterial(material, resumoPlano) +
                 'Escreva agora o MÓDULO ' + (i + 1) + ' de ' + mods.length + ' (estudado na ' + DIAS[diaI].toLowerCase() + '): "' + mods[i].titulo + '" (' + mods[i].slides + '), cobrindo: ' + mods[i].cobre + '.\n\n' +
                 'A "explicacao" é uma aula de verdade: completa, de 500 a 1000 palavras, com tudo o que esta parte do material diz e o que o aluno precisa saber além dela. Siga o texto de perto, citando as páginas (p. N) e trechos curtos entre aspas. Termine a explicação com a seção "## A palavra da banca": o que um ou dois especialistas da banca acrescentam a este trecho (nomeando o papel), e uma pergunta para o aluno pensar.\n\n' +
-                'O "exercicio" é a pergunta nº ' + (i + 1) + ' de ' + mods.length + ' da semana e trabalha: ' + (mods[i].exercicio_foco || 'a compreensão deste trecho') + '. Responde-se em 10 a 20 minutos, com as palavras do aluno.\n\n' +
+                'O "exercicio" é a pergunta nº ' + (i + 1) + ' de ' + mods.length + ' da lição e trabalha: ' + (mods[i].exercicio_foco || 'a compreensão deste trecho') + '. Responde-se em 10 a 20 minutos, com as palavras do aluno.\n\n' +
                 'Responda só com JSON:\n{"titulo": "...", "slides": "...", "em_uma_frase": "a ideia central em uma frase simples", "explicacao": "Markdown longo", ' +
                 '"exemplo": "Markdown: um exemplo concreto que ilumina o trecho (da história, da vida real, de outra obra)", "por_que_importa": "Markdown curto: por que este trecho importa no livro", ' +
                 '"cuidado": "Markdown curto: a leitura errada mais comum deste trecho", "checagem": {"pergunta": "pergunta para o aluno verificar se entendeu", "resposta": "Markdown: resposta comentada"}, ' +
@@ -1356,7 +1361,7 @@ async function preparar(id, arquivo) {
                 'Responda só com JSON: {"flashcards": [{"frente": "...", "verso": "..."}], "dissertativas": [{"enunciado": "...", "nivel": "básico|intermediário|avançado", "pontos_esperados": ["..."]}], ' +
                 '"argumentos_prontos": ["as frases para guardar"], "aprofundamento": [{"titulo": "...", "autor": "...", "por_que": "o que o aluno ganha lendo"}], "sintese": "Markdown"}' }
         ];
-        partes.push({ etapa: 7, chave: 'prova', texto: 'Prova final da semana…', pedido: pedidoProva(mods) });
+        partes.push({ etapa: 7, chave: 'prova', texto: 'Prova final…', pedido: pedidoProva(mods) });
         for (var k = 0; k < partes.length; k++) {
             var p = partes[k];
             if (await Banco.ler(p.chave + '-' + id)) continue;
@@ -1780,7 +1785,7 @@ function cartaoLicao(m) {
         '<div class="titulo-licao"><div>' + (m.colecao && Banco.colecao(m.colecao) ? ([rotuloParte(m), pilha.length > 1 ? '' : Banco.colecao(m.colecao).titulo].filter(Boolean).length ? '<span class="rotulo latao">' + esc([rotuloParte(m), pilha.length > 1 ? '' : Banco.colecao(m.colecao).titulo].filter(Boolean).join(' · ')) + '</span>' : '')
             : (pilha.length === 1 && m.estado !== 'pronta' ? '<span class="rotulo latao">' + tipoMatDe(m).icone + ' ' + esc(tipoMatDe(m).nome) + '</span>' : '')) +
         '<h3 style="margin:0">' + esc(m.titulo) + '</h3>' +
-        '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.estilo === 'simples' ? ' ok">aula essencial' : '">aula completa · semana') + '</span>' +
+        '<div class="marcas" style="margin:4px 0"><span class="marca' + (m.estilo === 'simples' ? ' ok">aula essencial' : '">aula completa · 5 etapas') + '</span>' +
         (objetivoDe(m.objetivo) ? '<span class="marca">' + esc(objetivoDe(m.objetivo).nome) + '</span>' : '') + '</div>' +
         '<div class="fraco peq">' + esc([data, m.paginas ? '' : m.nome].filter(Boolean).join(' · ')) + '</div></div>' +
         '<button class="icone" data-menu="' + id + '" aria-label="Opções da lição">⋮</button></div>' + corpo + '</div>';
@@ -1795,7 +1800,7 @@ async function progressoNosCartoes(raiz) {
         var feitos = dias.filter(function (g) { return g.every(function (k) { return p.lidos[k]; }); }).length;
         var b = raiz.querySelector('[data-barra="' + m.id + '"]'), t = raiz.querySelector('[data-lidos="' + m.id + '"]');
         if (b && dias.length) b.style.width = Math.round(100 * feitos / dias.length) + '%';
-        if (t && dias.length) t.textContent = feitos + ' de ' + dias.length + ' dias estudados';
+        if (t && dias.length) t.textContent = feitos + ' de ' + dias.length + ' etapas concluídas';
         if (t && plano && plano.tipo === 'simples') t.textContent = p.lidos[0] ? 'Aula lida ✓' : 'Aula pronta para ler';
     }
 }
@@ -1817,8 +1822,8 @@ function telaEscolherTipo(deId) {
                 (origem ? '<p class="fraco">O material já reunido é reaproveitado.</p>'
                         : '<p class="fraco">Depois dá para criar a outra versão da mesma lição.</p>') +
                 '<div class="pilha">' +
-                opcao('completa', 'Aula completa · semana de estudo',
-                    'O mestre e a banca explicam estas páginas em profundidade, divididas de <b>segunda a sexta</b>, com uma pergunta para responder por escrito em cada módulo, trechos-chave, fichamento, autores e personagens, vocabulário, debates, testes e prova final.',
+                opcao('completa', 'Aula completa · 5 etapas',
+                    'O mestre e a banca explicam estas páginas em profundidade, divididas em <b>5 etapas</b>, com uma pergunta para responder por escrito em cada módulo, trechos-chave, fichamento, autores e personagens, vocabulário, debates, testes e prova final.',
                     'Leva de 10 a 25 minutos para preparar e usa bastante da sua cota.') +
                 opcao('simples', 'Aula essencial · uma só, bem explicada',
                     'O mestre explica <b>tudo, com todas as nuances</b> e o contexto por trás. Uma aula só, com palavras difíceis, quem é quem, teste rápido e uma pergunta para responder por escrito.',
@@ -1856,7 +1861,7 @@ function telaMenuLicao(id) {
                 '<button class="botao" id="renomear">Salvar nome</button></div>' +
                 (m.colecao && Banco.colecao(m.colecao) ? '<p class="fraco peq" style="margin:0">' + esc(rotuloParte(m)) + ' de “' + esc(Banco.colecao(m.colecao).titulo) + '”</p>' : '') +
                 (m.estado === 'pronta' ? '<button class="botao principal largo" id="outra">' +
-                    (m.estilo === 'simples' ? 'Criar também a aula completa (semana)' : 'Criar também a aula essencial') + '</button>' : '') +
+                    (m.estilo === 'simples' ? 'Criar também a aula completa (5 etapas)' : 'Criar também a aula essencial') + '</button>' : '') +
                 (m.estado === 'pronta' ? '<button class="botao largo" id="refazer">Preparar a aula de novo</button>' +
                     '<p class="fraco peq" style="margin:0">Refaz a aula das mesmas páginas, do zero.</p>' : '') +
                 (m.estado === 'pronta' && m.estilo !== 'simples' ? '<div class="cartao" id="caixaExtras"><span class="rotulo">Palavras difíceis · Quem é quem · Teste rápido</span>' +
@@ -2011,27 +2016,28 @@ function abaAula(raiz, aula) {
     var feitos = dias.filter(function (k) { return diaFeito(aula, k); }).length;
     var html = '<h2>' + esc(d.titulo) + '</h2>' + (d.subtitulo ? '<p class="fraco">' + esc(d.subtitulo) + '</p>' : '') +
         '<div class="progresso"><i style="width:' + (dias.length ? 100 * feitos / dias.length : 0) + '%"></i></div>' +
-        '<p class="fraco peq">' + feitos + ' de ' + dias.length + ' dias estudados</p><div class="pilha">' +
+        '<p class="fraco peq">' + feitos + ' de ' + dias.length + ' etapas concluídas</p><div class="pilha">' +
         '<div class="cartao texto"><span class="rotulo">Visão geral</span>' + md(d.visao_geral) + '</div>';
     if (lista(d.roteiro).length) html += '<div class="cartao texto"><span class="rotulo latao">Roteiro</span><ol>' +
         lista(d.roteiro).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ol></div>';
-    html += '<h3>A semana de estudo</h3>';
-    var hoje = hojeDia();
+    var hoje = hojeDia(aula);
+    if (hoje >= 0) html = html.replace('<div class="pilha">', '<div class="pilha"><button class="botao principal largo" data-dia="' + hoje + '">Continuar de onde parou: ' + DIAS[hoje] + '</button>');
+    html += '<h3>As etapas da lição</h3>';
     dias.forEach(function (k) {
         var g = sem[k], lidosDia = g.filter(function (i) { return p.lidos[i]; }).length, feito = lidosDia === g.length;
         html += '<div class="cartao toque modulo-item' + (feito ? ' lido' : '') + '" data-dia="' + k + '">' +
-            '<div class="num dia">' + (feito ? '✓' : DIAS[k].slice(0, 3)) + '</div><div>' +
-            '<span class="rotulo' + (k === hoje ? '' : ' latao') + '">' + DIAS[k] + (k === hoje ? ' · hoje' : '') + '</span>' +
+            '<div class="num dia">' + (feito ? '✓' : (k + 1)) + '</div><div>' +
+            '<span class="rotulo' + (k === hoje ? '' : ' latao') + '">' + DIAS[k] + (k === hoje ? ' · continue aqui' : '') + '</span>' +
             '<b>' + g.length + (g.length === 1 ? ' módulo' : ' módulos') + '</b><span class="fraco peq"> · ' + lidosDia + ' estudado' + (lidosDia === 1 ? '' : 's') + '</span>' +
             '<ul class="lista-dia peq">' + g.map(function (i) { return '<li' + (p.lidos[i] ? ' class="feito"' : '') + '>' + esc(mods[i].titulo) + '</li>'; }).join('') + '</ul>' +
             '</div></div>';
     });
-    if (d.projeto) html += '<div class="cartao exercicio toque" id="projeto"><span class="rotulo latao">Fim da semana</span><b style="font-size:17px">' + esc(d.projeto.titulo || 'Fichamento destas páginas') + '</b>' +
+    if (d.projeto) html += '<div class="cartao exercicio toque" id="projeto"><span class="rotulo latao">Depois da última etapa</span><b style="font-size:17px">' + esc(d.projeto.titulo || 'Fichamento destas páginas') + '</b>' +
         '<p class="fraco peq" style="margin:4px 0 6px">' + esc(d.projeto.tamanho || 'O fichamento das páginas desta sessão') + '</p><div class="marcas">' + situacaoExercicio(aula.id, 'projeto') + '</div></div>';
     var pv = p.prova, temProva = aula.d.prova && lista(aula.d.prova.questoes).length;
-    html += '<div class="cartao"><span class="rotulo latao">Fim da semana</span><b style="font-size:17px">Prova final · 10 questões</b>' +
+    html += '<div class="cartao"><span class="rotulo latao">Depois da última etapa</span><b style="font-size:17px">Prova final · 10 questões</b>' +
         '<p class="fraco peq" style="margin:4px 0 10px">' + (pv ? 'Última nota: ' + pv.nota + '/' + pv.de + (pv.melhor > pv.nota ? ' · melhor: ' + pv.melhor + '/' + pv.de : '') + '.' :
-            feitos < dias.length ? 'Para fazer depois de estudar todos os dias, e ver se entendeu tudo.' : 'Você estudou a semana inteira: hora de ver se entendeu tudo.') + '</p>' +
+            feitos < dias.length ? 'Para fazer depois de concluir todas as etapas, e ver se entendeu tudo.' : 'Você concluiu todas as etapas: hora de ver se entendeu tudo.') + '</p>' +
         '<button class="botao ' + (feitos >= dias.length && !pv ? 'principal ' : '') + 'largo" id="prova">' + (temProva ? (pv ? 'Fazer de novo' : 'Fazer a prova final') : 'Criar e fazer a prova final') + '</button></div>';
     raiz.innerHTML = html + '</div>';
     ao(raiz, '[data-dia]', function (n) { ir(telaDia(aula, +n.dataset.dia)); });
@@ -2047,7 +2053,7 @@ function abaAula(raiz, aula) {
     };
 }
 
-/* Um dia da semana: os módulos daquele dia; cada um abre a sua aula. */
+/* Uma etapa: os módulos daquela etapa; cada um abre a sua aula. */
 function telaDia(aula, k) {
     var mods = lista(aula.d.modulos);
     return {
@@ -2056,10 +2062,10 @@ function telaDia(aula, k) {
             var p = aula.p, g = aula.semana[k], dias = diasComModulos(aula);
             var pos = dias.indexOf(k), ant = dias[pos - 1], prox = dias[pos + 1];
             var lidosDia = g.filter(function (i) { return p.lidos[i]; }).length;
-            var html = '<span class="rotulo latao">Dia ' + (pos + 1) + ' de ' + dias.length + '</span><h2>' + DIAS[k] + '</h2>' +
+            var html = '<span class="rotulo latao">' + esc(aula.d.titulo || '') + '</span><h2>' + DIAS[k] + ' de ' + dias.length + '</h2>' +
                 '<div class="progresso"><i style="width:' + (g.length ? 100 * lidosDia / g.length : 0) + '%"></i></div>' +
-                '<p class="fraco peq">' + lidosDia + ' de ' + g.length + ' módulos estudados hoje</p><div class="pilha">' +
-                '<button class="botao largo" id="ouvirDia">🔊 Ouvir o dia inteiro</button>';
+                '<p class="fraco peq">' + lidosDia + ' de ' + g.length + ' módulos estudados nesta etapa</p><div class="pilha">' +
+                '<button class="botao largo" id="ouvirDia">🔊 Ouvir a etapa inteira</button>';
             g.forEach(function (i, j) {
                 var m = mods[i];
                 html += '<div class="cartao toque modulo-item' + (p.lidos[i] ? ' lido' : '') + '" data-mod="' + i + '">' +
@@ -2220,7 +2226,7 @@ function telaModulo(aula, i) {
             html += '<div class="botoes"><button class="botao" id="perguntar">Perguntar ao professor</button>' +
                 '<button class="botao principal" id="lido">' + (p.lidos[i] ? '✓ Estudado' : 'Marcar como estudado') + '</button></div>' +
                 '<div class="botoes">' + (j > 0 ? '<button class="botao" id="ant">‹ Módulo anterior</button>' : '') +
-                (!ultimo ? '<button class="botao" id="prox">Próximo módulo ›</button>' : '<button class="botao" id="fimDia">Voltar ao dia</button>') + '</div></div>';
+                (!ultimo ? '<button class="botao" id="prox">Próximo módulo ›</button>' : '<button class="botao" id="fimDia">Voltar à etapa</button>') + '</div></div>';
             raiz.innerHTML = html;
             var ver = raiz.querySelector('#ver');
             if (ver) ver.onclick = function () { raiz.querySelector('#resp').hidden = false; ver.hidden = true; };
@@ -2239,7 +2245,7 @@ function telaModulo(aula, i) {
                 salvarProgresso(aula.id);
                 if (p.lidos[i] && diaFeito(aula, k)) {
                     var dias = diasComModulos(aula), seg = dias[dias.indexOf(k) + 1];
-                    aviso(seg !== undefined ? 'Estudo de ' + DIAS[k].toLowerCase() + ' concluído. Próximo: ' + DIAS[seg].toLowerCase() + '.' : 'Semana concluída! Revise com os exercícios.', 5000);
+                    aviso(seg !== undefined ? DIAS[k] + ' concluída. Próxima: ' + DIAS[seg].toLowerCase() + '.' : 'Lição concluída! Revise com os exercícios.', 5000);
                     voltar();
                     return;
                 }
@@ -2248,7 +2254,7 @@ function telaModulo(aula, i) {
             };
             raiz.querySelector('#perguntar').onclick = function () {
                 ir(telaConversa(aula, { chave: 'mod' + i, modo: 'tutor', titulo: 'Dúvidas: ' + m.titulo,
-                    contexto: 'O aluno está no estudo de ' + DIAS[k].toLowerCase() + ', no módulo "' + m.titulo + '" (' + (m.slides || '') + ').',
+                    contexto: 'O aluno está na ' + DIAS[k].toLowerCase() + ' de 5 da lição, no módulo "' + m.titulo + '" (' + (m.slides || '') + ').',
                     dica: 'Pergunte qualquer coisa sobre este módulo.' }));
             };
             var a = raiz.querySelector('#ant'), b = raiz.querySelector('#prox'), f = raiz.querySelector('#fimDia');
@@ -2633,7 +2639,7 @@ function abaPasta(raiz) {
         return '<button class="filtro' + (filtroPasta === f.id ? ' ativo' : '') + '" data-fp="' + esc(f.id) + '">' + esc(f.nome) + '</button>';
     }).join('') + '</div>';
     if (!ts.length) html += '<div class="vazio"><div class="grande">✍</div><p>O caderno ainda está vazio.</p>' +
-        '<p class="peq">As perguntas de cada módulo e o fichamento da semana vêm para cá quando você responde. Você também pode escrever um resumo ou uma reflexão livre sobre um livro e pedir a correção do professor.</p></div>';
+        '<p class="peq">As perguntas de cada módulo e o fichamento da lição vêm para cá quando você responde. Você também pode escrever um resumo ou uma reflexão livre sobre um livro e pedir a correção do professor.</p></div>';
     html += vis.map(cartaoTexto).join('');
     if (ts.length) {
         var total = ts.reduce(function (a, t) { return a + (t.palavras || 0); }, 0);
@@ -3029,14 +3035,14 @@ function abaEscrever(raiz, aula) {
     });
     if (d.projeto) {
         total++; if (textosDe(aula.id, 'projeto').length) feitos++;
-        html += '<span class="rotulo latao" style="margin:6px 0 -4px">Fim da semana</span><div class="cartao toque exercicio" data-ex-projeto="1"><span class="rotulo">Fichamento</span><b style="font-size:17px">' + esc(d.projeto.titulo || 'Fichamento') + '</b>' +
+        html += '<span class="rotulo latao" style="margin:6px 0 -4px">Depois da última etapa</span><div class="cartao toque exercicio" data-ex-projeto="1"><span class="rotulo">Fichamento</span><b style="font-size:17px">' + esc(d.projeto.titulo || 'Fichamento') + '</b>' +
             '<div class="fraco peq">' + esc(d.projeto.tamanho || '') + '</div><div class="marcas">' + situacaoExercicio(aula.id, 'projeto') + '</div></div>';
     }
     if (!total) html += '<p class="fraco">Esta aula não tem perguntas guardadas. Use o botão abaixo para escrever sobre estas páginas.</p>';
     else html = html.replace('<div class="pilha">', '<div class="progresso"><i style="width:' + Math.round(100 * feitos / total) + '%"></i></div><p class="fraco peq">' + feitos + ' de ' + total + ' na pasta</p><div class="pilha">');
     html += '<button class="botao largo" id="livre">＋ Escrever um resumo ou uma reflexão sobre estas páginas</button></div>';
     raiz.innerHTML = html;
-    ao(raiz, '[data-ex-mod]', function (n) { var i = +n.dataset.exMod; ir(telaExercicio(aula, 'mod' + i, mods[i].exercicio, DIAS[mods[i].dia ? mods[i].dia - 1 : diaDoModulo(aula, i)] + ' · ' + mods[i].titulo)); });
+    ao(raiz, '[data-ex-mod]', function (n) { var i = +n.dataset.exMod; ir(telaExercicio(aula, 'mod' + i, mods[i].exercicio, DIAS[diaDoModulo(aula, i)] + ' · ' + mods[i].titulo)); });
     ao(raiz, '[data-ex-projeto]', function () { ir(telaExercicio(aula, 'projeto', d.projeto, 'Fichamento')); });
     raiz.querySelector('#livre').onclick = function () {
         var m = Banco.meta(aula.id) || {};
@@ -3324,7 +3330,7 @@ function telaNovoLivro() {
                     '<div style="display:flex;gap:10px;align-items:center"><input type="number" id="porVez" min="1" max="100" value="' + st.porVez + '" style="width:100px"><span class="fraco peq">Dá para mudar a cada sessão.</span></div></div>' +
                     '<div class="cartao"><span class="rotulo">4. Para que é esta leitura?</span>' + chips('objetivo', OBJETIVOS, st.objetivo) + '</div>' +
                     '<div class="cartao"><span class="rotulo">5. Seu nível no assunto</span>' + chips('nivel', NIVEIS, st.nivel) + '</div>' +
-                    '<div class="cartao"><span class="rotulo">6. Que aula a cada sessão?</span>' + chips('estilo', [{ id: 'completa', nome: 'Aula completa: semana de segunda a sexta, com tudo' }, { id: 'simples', nome: 'Aula essencial: uma aula só, bem explicada' }], st.estilo) + '</div>' +
+                    '<div class="cartao"><span class="rotulo">6. Que aula a cada sessão?</span>' + chips('estilo', [{ id: 'completa', nome: 'Aula completa: em 5 etapas, com tudo' }, { id: 'simples', nome: 'Aula essencial: uma aula só, bem explicada' }], st.estilo) + '</div>' +
                     '<div class="cartao"><label class="rotulo" for="lObs">7. Algo mais (opcional)</label><textarea id="lObs" style="min-height:70px" placeholder="Ex.: estou lendo para um grupo da igreja · é a tradução da editora X · quero entender a parte sobre…">' + esc(st.obs) + '</textarea></div>' +
                     '<button class="botao principal largo" id="guardar">Guardar o livro e conhecer os especialistas</button>' : '') + '</div>';
             raiz.querySelector('#escolher').onclick = function () { aoEscolherLivro = escolhido; $pdfLivro.click(); };
@@ -3414,7 +3420,7 @@ function telaLivro(cid, opc) {
                 '<div class="campos-pag"><div><label class="peq fraco" for="pDe">Começar na página</label><input type="number" id="pDe" min="1" max="' + L.paginas + '" value="' + de + '"></div>' +
                 '<div><label class="peq fraco" for="pQt">Quantas páginas</label><input type="number" id="pQt" min="1" max="100" value="' + qt + '"></div></div>' +
                 '<p class="peq" id="pResumo" style="margin:10px 0 4px"></p><blockquote class="peq fraco" id="pPrevia" style="margin:4px 0 10px;border-left:3px solid var(--linha);padding-left:10px"></blockquote>' +
-                '<div class="chips" style="margin-bottom:10px"><button class="chip' + ((L.estilo || 'completa') === 'completa' ? ' ativo' : '') + '" data-estilo="completa">Aula completa (semana)</button>' +
+                '<div class="chips" style="margin-bottom:10px"><button class="chip' + ((L.estilo || 'completa') === 'completa' ? ' ativo' : '') + '" data-estilo="completa">Aula completa (5 etapas)</button>' +
                 '<button class="chip' + (L.estilo === 'simples' ? ' ativo' : '') + '" data-estilo="simples">Aula essencial (uma só)</button></div>' +
                 '<button class="botao principal largo" id="preparar">Preparar a aula destas páginas</button></div>';
             else html += '<div class="cartao centro"><div class="grande" style="font:600 36px/1 var(--display);color:var(--latao)">❦</div><p><b>Você chegou ao fim do livro.</b></p><p class="peq fraco">Todas as sessões continuam aqui para revisar.</p>' +

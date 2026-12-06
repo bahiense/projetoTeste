@@ -10,7 +10,7 @@ ficção na perspectiva reformada. Funciona pelo plano do Claude, sem API paga.
 - **As 10 disciplinas já vêm como grupos** (com professor, mês, horas e ementa,
   todos editáveis). Cada aula (PDF, transcrição, anotações ou um tema) é ancorada
   na ementa da sua disciplina e no que já foi estudado nas anteriores.
-- **Aula completa**: semana de segunda a sexta, módulos com "Na bancada do
+- **Aula completa**: 5 etapas, feitas em sequência, módulos com "Na bancada do
   escritor", **um exercício de escrita por módulo** (progressivo), projeto da
   semana, oficina de leitura (trechos de mestres desmontados), autores e obras,
   vocabulário do ofício, questões em aberto, testes, prova final de 10 questões,
