@@ -5,7 +5,7 @@
    A chamada da API nunca passa por aqui: é POST (o fetch abaixo só trata
    GET) e não faria sentido guardar em cache um estudo que já é gravado
    no IndexedDB. */
-var CACHE = 'biblia-v45';
+var CACHE = 'biblia-v46';
 
 var ARQUIVOS = [
     './',
@@ -16,6 +16,7 @@ var ARQUIVOS = [
     'icons/icon-512.png',
     'icons/icon-maskable-512.png',
     'data/biblia.js',
+    'data/resumos.js',
     'data/doutrina.js',
     'data/jogos.js',
     'data/lugares.json', 'data/mapa-base.json', 'data/enciclopedia-estudos.json',

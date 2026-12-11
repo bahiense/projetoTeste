@@ -36,37 +36,19 @@ await passo('no meio do livro, o resumo é do capítulo anterior', async () => {
   if (!/O CAPÍTULO ANTERIOR/.test(t)) throw new Error(t.slice(0, 120));
   if (!/Jonas 1/.test(t)) throw new Error('não nomeou o anterior: ' + t.slice(0, 120));
   if (/Carregando/.test(t)) throw new Error('ficou carregando');
-  /* E o resumo é mesmo o do capítulo anterior, não o deste. */
-  const doAnterior = await p.evaluate(() => B.estudos.obter('Jonas 1', 'completo')
-    .then(e => (e.texto.split('\n').filter(l => l.trim() && !/^#/.test(l))[0] || '').trim()));
+  /* E o resumo é mesmo o curto do capítulo anterior, não o deste. */
+  const doAnterior = await p.evaluate(() => B.resumos['Jonas 1']);
   const corpo = await p.locator('[data-fio-resumo="ant"]').innerText();
   if (doAnterior.indexOf(corpo.slice(0, 40)) < 0) {
     throw new Error('o resumo não é o de Jonas 1: ' + corpo.slice(0, 60));
   }
 });
 
-await passo('e conta o que aconteceu nele, trecho a trecho', async () => {
+await passo('e é só o resumo: sem lista de trechos com versículos', async () => {
   await abrir('Jonas 2');
-  const cenas = p.locator('.fio-cenas li');
-  const n = await cenas.count();
-  if (n < 3) throw new Error('vieram ' + n + ' trechos');
-  if (n > 6) throw new Error('são ' + n + ': o resumo virou o estudo inteiro');
-
-  const linhas = await cenas.evaluateAll(els => els.map(e => e.textContent));
-  for (const l of linhas) {
-    if (!/^v+\.\s*\d/.test(l.trim())) throw new Error('trecho sem referência: ' + l.slice(0, 40));
-    if (l.length < 30) throw new Error('trecho curto demais: ' + l);
-    /* Corte feio de abreviação: "(v." no fim era o caso mais comum. */
-    if (/\(v+\.?\s*$|\(\s*$/.test(l)) throw new Error('cortou no meio: ' + l.slice(-40));
-  }
-
-  /* E é mesmo o texto do estudo do capítulo anterior. */
-  const doEstudo = await p.evaluate(() => B.estudos.obter('Jonas 1', 'completo')
-    .then(e => e.texto.replace(/\s+/g, ' ')));
-  const corpo = linhas[1].replace(/^v+\.\s*[\d-]+\s*/, '').slice(0, 40);
-  if (doEstudo.indexOf(corpo) < 0) {
-    throw new Error('o trecho não saiu do estudo de Jonas 1: ' + corpo);
-  }
+  if (await p.locator('.fio-cenas li').count()) throw new Error('voltou a lista de trechos');
+  const corpo = await p.locator('[data-fio-resumo="ant"]').innerText();
+  if (corpo.length > 400) throw new Error('o resumo ficou longo: ' + corpo.length);
 });
 
 await passo('e isso vale para quase todo capítulo, não só para alguns', async () => {
@@ -163,8 +145,6 @@ await passo('"ver mais" abre no cartão, sem trocar a tela de capítulo', async 
   if (mais.length < 500) throw new Error('abriu pouco: ' + mais.length + ' caracteres');
   if (!/Jonas 1, trecho a trecho/i.test(mais)) throw new Error('não disse de quem é: ' + mais.slice(0, 60));
   if (/Carregando|Não deu/.test(mais)) throw new Error('não carregou: ' + mais.slice(0, 60));
-  /* Aberto, a lista curta some: seria o mesmo texto duas vezes. */
-  if (await p.locator('.fio-cenas').isVisible()) throw new Error('a lista curta ficou repetida');
   if (!/ver menos/.test(await p.locator('[data-fio-rotulo]').innerText())) {
     throw new Error('o rótulo não mudou');
   }
@@ -191,7 +171,7 @@ await passo('e fechar devolve o cartão ao tamanho de antes', async () => {
   await p.waitForTimeout(400);
   if (!await p.locator('[data-fio-mais]').isHidden()) throw new Error('não fechou');
   if (!await p.locator('[data-fio-estudo]').isHidden()) throw new Error('o link ficou solto');
-  if (!await p.locator('.fio-cenas').isVisible()) throw new Error('a lista curta não voltou');
+  if (!await p.locator('[data-fio-resumo="ant"]').isVisible()) throw new Error('o resumo sumiu');
 });
 
 await passo('no capítulo 1, o resumo é do livro em que se entra', async () => {
@@ -257,7 +237,7 @@ await passo('livro sem panorama cai no tema que o app já tem, sem inventar', as
 
 console.log('\n--- a introdução do capítulo ---');
 
-await passo('o roteiro vem antes do "parte por parte", com os trechos na ordem',
+await passo('o resumo vem antes do "parte por parte"',
   async () => {
     await abrir('Jeremias 30');
     const intro = p.locator('[data-intro-cap]');
@@ -273,30 +253,16 @@ await passo('o roteiro vem antes do "parte por parte", com os trechos na ordem',
     });
     if (posicao !== 'antes') throw new Error('o cartão ficou ' + posicao);
 
-    const linhas = await p.locator('.intro-cap-roteiro li')
-      .evaluateAll(e => e.map(x => x.textContent));
-    if (linhas.length < 3) throw new Error('roteiro com ' + linhas.length + ' linhas');
-    for (const l of linhas) {
-      if (!/^v+\.\s*\d/.test(l.trim())) throw new Error('linha sem faixa: ' + l);
-      if (l.length > 110) throw new Error('linha longa demais: ' + l.length);
+    /* Só o resumo curto do capítulo, sem lista de versículos. */
+    if (await p.locator('.intro-cap-roteiro li, [data-intro-cap] ol').count()) {
+      throw new Error('voltou a lista de trechos');
     }
-    /* Os nomes são os que o estudo deu aos trechos. */
-    const doEstudo = await p.evaluate(() => B.estudos.obter('Jeremias 30', 'completo')
-      .then(e => e.texto.replace(/\s+/g, ' ')));
-    const nome = linhas[0].replace(/^v+\.\s*[\d-]+\s*/, '');
-    if (doEstudo.indexOf(nome.slice(0, 25)) < 0) {
-      throw new Error('o roteiro não saiu do estudo: ' + nome);
+    const resumo = await p.locator('.intro-cap-tese').innerText();
+    const esperado = await p.evaluate(() => B.resumos['Jeremias 30']);
+    if (resumo.replace(/📍\s*/g, '').indexOf(esperado.slice(0, 30)) < 0) {
+      throw new Error('não é o resumo de Jeremias 30: ' + resumo.slice(0, 60));
     }
   });
-
-await passo('e a ordem das faixas é a ordem do capítulo', async () => {
-  await abrir('Jeremias 30');
-  const faixas = await p.locator('.intro-cap-roteiro li b')
-    .evaluateAll(e => e.map(x => parseInt(x.textContent.replace(/[^0-9]/, ''), 10)));
-  for (let i = 1; i < faixas.length; i++) {
-    if (faixas[i] < faixas[i - 1]) throw new Error('fora de ordem: ' + faixas.join(', '));
-  }
-});
 
 await passo('e aparece também no formato simples, onde a seção é feita pelo app',
   async () => {
@@ -308,8 +274,8 @@ await passo('e aparece também no formato simples, onde a seção é feita pelo 
     if (!await p.locator('[data-intro-cap]').count()) {
       throw new Error('sem o cartão no simples');
     }
-    const linhas = await p.locator('.intro-cap-roteiro li').count();
-    if (linhas < 3) throw new Error('roteiro com ' + linhas + ' linhas no simples');
+    const resumo = await p.locator('.intro-cap-tese').innerText();
+    if (!resumo.trim() || resumo.length > 400) throw new Error('resumo no simples: ' + resumo.length);
   });
 
 await passo('as perguntas para meditar e a oração saem do meio do estudo', async () => {

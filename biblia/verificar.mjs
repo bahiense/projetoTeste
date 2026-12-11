@@ -1817,14 +1817,11 @@ console.log('\n--- o fio da narrativa ---');
         'e a seção não é cortada pelos subtítulos de quarto nível');
     confere(/sub\.length > 1/.test(ctxb) && /MARCA/.test(ctxb),
         'os dois jeitos de marcar o trecho são entendidos: negrito e subtítulo');
-    confere(/data-fio-cenas/.test(ctxb) && /fio-cenas/.test(
-        fs.readFileSync(path.join(raiz, 'css/style.css'), 'utf8')),
-        'e aparece como lista, embaixo da frase do capítulo');
-    confere(/NO_RESUMO = \d/.test(ctxb) && /ABREV/.test(ctxb),
-        'são poucos trechos, e o corte respeita "v." e "cf." — nada de frase partida');
-    confere(/if \(!cenas\.length\) return;/.test(ctxb),
-        'estudo sem essa seção não vira enredo inventado: fica só a frase');
-
+    /* A pedido (dez. 2026): o fio mostra só um resumo curto do
+       capítulo anterior, sem a lista de trechos com versículos. Os
+       trechos inteiros continuam no "ver mais". */
+    confere(!/<ul class="fio-cenas"/.test(ctxb) && /resumoCurto\(ant\.livro, ant\.cap\)/.test(ctxb),
+        'o fio mostra só o resumo curto do anterior, sem lista de versículos');
     /* O cabeçalho do cartão abre no lugar. Era um link, e tocá-lo
        trocava a tela inteira de capítulo — quem só queria lembrar
        perdia o capítulo de hoje. */
@@ -1843,10 +1840,26 @@ console.log('\n--- o fio da narrativa ---');
         'o capítulo tem introdução antes da leitura parte por parte');
     confere(/h4\.parentNode\.insertBefore\(caixa, h4\)/.test(ctxb),
         'e ela entra ANTES da seção, que é onde serve');
-    confere(/c\.titulo \|\| curto\(c\.texto\)/.test(ctxb),
-        'o roteiro usa o nome que o estudo deu ao trecho, ou o começo dele');
-    confere(/if \(cenas\.length < 2\) return;/.test(ctxb) && /pintarIntro/.test(ctxb),
-        'estudo sem trechos não ganha roteiro inventado');
+    confere(!/intro-cap-roteiro/.test(ctxb) && /resumoCurto\(livro, cap\)/.test(ctxb),
+        'o "Antes de ler" é só um resumo curto, sem a lista de versículos');
+
+    /* Os resumos curtos: um para cada capítulo, e curtos de verdade. */
+    {
+        const rctx = { window: {} }; rctx.window = rctx; vm.createContext(rctx);
+        vm.runInContext(fs.readFileSync(path.join(raiz, 'data/resumos.js'), 'utf8'), rctx);
+        const R = rctx.B.resumos || {};
+        const bctx = { window: {} }; bctx.window = bctx; vm.createContext(bctx);
+        vm.runInContext(fs.readFileSync(path.join(raiz, 'data/biblia.js'), 'utf8'), bctx);
+        const faltam = [];
+        for (const lv of bctx.B.biblia.LIVROS) {
+            for (let c = 1; c <= lv.caps; c++) if (!R[lv.nome + ' ' + c]) faltam.push(lv.nome + ' ' + c);
+        }
+        confere(!faltam.length, 'todo capítulo tem resumo curto' +
+            (faltam.length ? ' (faltam ' + faltam.slice(0, 5).join(', ') + ')' : ''));
+        const longos = Object.keys(R).filter(k => R[k].length > 400 || /vv?\.\s*\d/.test(R[k]));
+        confere(!longos.length, 'e nenhum passa de 400 letras nem cita versículos' +
+            (longos.length ? ' (' + longos.slice(0, 5).join(', ') + ')' : ''));
+    }
 
     /* Duas seções saíram do meio do estudo a pedido. A oração continua
        inteira na tela Orar, que lê do markdown guardado. */

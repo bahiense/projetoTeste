@@ -796,6 +796,16 @@ B.contexto = (function () {
         return '';
     }
 
+    /**
+     * O resumo curto de um capítulo: duas ou três frases sobre o que
+     * acontece nele, escritas para isso (data/resumos.js). É o que o
+     * "Antes de ler" e o Fio da narrativa mostram; vazio se faltar.
+     */
+    function resumoCurto(livro, cap) {
+        if (!livro || !cap || !B.resumos) return '';
+        return B.resumos[livro.nome + ' ' + cap] || '';
+    }
+
     /* Busca a frase-resumo de qualquer capítulo (usando o estudo guardado ou o texto bíblico como reserva) */
     function obterResumoCapitulo(livro, cap, estudoJaCarregado) {
         if (!livro || !cap) return Promise.resolve('');
@@ -1123,9 +1133,8 @@ B.contexto = (function () {
               '</div>'
             : '<div class="fio-passo">' +
               cabecalho('◀ O CAPÍTULO ANTERIOR', ant.ref) +
-              '<p class="fio-resumo" data-fio-resumo="ant">Carregando síntese de ' +
-              esc(ant.ref) + '…</p>' +
-              '<ul class="fio-cenas" data-fio-cenas hidden></ul>' + pe +
+              '<p class="fio-resumo" data-fio-resumo="ant">Carregando o resumo de ' +
+              esc(ant.ref) + '…</p>' + pe +
               '</div>';
 
         return '<section class="cartao fio-narrativa" data-fio-narrativa>' +
@@ -1196,26 +1205,19 @@ B.contexto = (function () {
         var ant = vizinhoCapitulo(livro, cap, -1);
         if (!ant) return;
 
+        /* Só o resumo do capítulo anterior, a pedido: os trechos com
+           versículos embaixo dele faziam do resumo um segundo estudo.
+           Eles continuam no "ver mais", para quem quiser. */
         var elAnt = B.ui.q('[data-fio-resumo="ant"]', caixa);
         if (elAnt) {
-            obterResumoCapitulo(ant.livro, ant.cap, null).then(function (txt) {
-                elAnt.textContent = txt || ('Capítulo anterior (' + ant.ref + ').');
-            });
-        }
-
-        /* E o que aconteceu nele, trecho a trecho — que é o que faz
-           lembrar. Sem o estudo completo do anterior não há cenas, e
-           aí fica só a frase: melhor do que inventar o enredo. */
-        var elCenas = B.ui.q('[data-fio-cenas]', caixa);
-        if (elCenas) {
-            obterCenas(ant.livro, ant.cap).then(function (cenas) {
-                if (!cenas.length) return;
-                elCenas.innerHTML = cenas.map(function (c) {
-                    return '<li><b>' + B.ui.esc(c.onde) + '</b> ' +
-                        B.ui.esc(c.texto) + '</li>';
-                }).join('');
-                elCenas.hidden = false;
-            });
+            var curto = resumoCurto(ant.livro, ant.cap);
+            if (curto) {
+                elAnt.textContent = curto;
+            } else {
+                obterResumoCapitulo(ant.livro, ant.cap, null).then(function (txt) {
+                    elAnt.textContent = txt || ('Capítulo anterior (' + ant.ref + ').');
+                });
+            }
         }
 
         ligarVerMais(caixa, function () {
@@ -1557,52 +1559,23 @@ B.contexto = (function () {
         var h4 = acharSecaoH4(prosaEl, /parte por parte|bloco a bloco|passo a passo/i);
         if (!h4) return;
 
-        /* Estudo sem trechos nomeados não ganha cartão: um roteiro
-           inventado aqui seria pior do que nenhum. */
-        var cenas = cenasDe(estudo.texto, false);
-        if (cenas.length < 2) return;
-        pintarIntro(prosaEl, h4, tese, cenas);
+        /* Só o resumo, a pedido: a lista de trechos com versículos
+           repetia o que vem logo abaixo, parte por parte. Faltando o
+           resumo do capítulo, fica a frase de abertura do estudo. */
+        var resumo = resumoCurto(livro, cap) ||
+            String(tese || '').replace(/📍\s*/g, '').replace(/\s+/g, ' ').trim();
+        if (!resumo) return;
+        pintarIntro(prosaEl, h4, resumo);
     }
 
-    function pintarIntro(prosaEl, h4, tese, cenas) {
+    function pintarIntro(prosaEl, h4, resumo) {
         if (B.ui.q('[data-intro-cap]', prosaEl)) return;
-        var esc = B.ui.esc;
-
-        /* Roteiro é linha de uma olhada: onde o estudo não deu nome ao
-           trecho, corta-se na primeira pausa do texto, não na primeira
-           frase inteira — que em estudo é longa. */
-        function curto(txt) {
-            var t = String(txt || '').replace(/\s+/g, ' ').trim();
-            var corte = t.slice(0, 90);
-            /* Frase curta inteira vale mais que meia frase longa. */
-            var ponto = corte.indexOf('. ');
-            if (ponto > 24) return corte.slice(0, ponto);
-            var pausa = Math.max(corte.lastIndexOf(': '), corte.lastIndexOf('; '),
-                corte.lastIndexOf(', '), corte.lastIndexOf(' — '));
-            if (pausa > 34) return corte.slice(0, pausa);
-            return t.length > 90 ? corte.replace(/\s+\S*$/, '') + '…' : t;
-        }
-
-        var linhas = cenas.map(function (c) {
-            /* O nome que o estudo deu ao trecho; não havendo, o começo
-               do próprio trecho. */
-            var diz = c.titulo || curto(c.texto);
-            return '<li><b>' + esc(c.onde) + '</b> ' + esc(diz) + '</li>';
-        }).join('');
-
         var caixa = document.createElement('section');
         caixa.className = 'intro-cap';
         caixa.setAttribute('data-intro-cap', '');
         caixa.innerHTML = '<p class="intro-cap-selo">🧭 Antes de ler · o que acontece ' +
             'neste capítulo</p>' +
-            /* A tese vem do DOM, onde os lugares já ganharam o seu 📍:
-               aqui ela é texto corrido, e o pino ficaria solto. */
-            (tese
-                ? '<p class="intro-cap-tese">' +
-                  esc(String(tese).replace(/📍\s*/g, '').replace(/\s+/g, ' ').trim()) +
-                  '</p>'
-                : '') +
-            '<ol class="intro-cap-roteiro">' + linhas + '</ol>';
+            '<p class="intro-cap-tese">' + B.ui.esc(resumo) + '</p>';
         h4.parentNode.insertBefore(caixa, h4);
     }
 
